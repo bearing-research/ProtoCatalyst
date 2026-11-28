@@ -28,7 +28,7 @@ Method: the parity corpus was extended from 14 to 21 Spark-generated goldens. Th
 shapes Spark's `encoderFor` supports but the original corpus never exercised
 (`AgnosticParityFixtures`: `MoreColls`, `SparkLeaves`, `BoxInt`, `JavaEnums`, `ScalaEnum`,
 `ValueClass`, `NestedColls`). Scala-3-side fixtures cover behavior Spark rejects or defines at run
-time (`AuditCorpus.scala`). The canonical dump was also tightened. It now renders every non-closure
+time (`ParityCorpus.scala`). The canonical dump was also tightened. It now renders every non-closure
 field: field metadata, iterable `lenientSerialization`, the presence of an outer pointer, Map and
 enum classes, and full names for library classes (`collection.Seq` ≠ `immutable.Seq`). There are
 also 23 byte-level goldens: the `UnsafeRow` Spark writes for a fixed value of each corpus type
