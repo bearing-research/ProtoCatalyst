@@ -38,7 +38,14 @@ the file is its package line:
 That this file compiles as a member of `org.apache.spark.sql.catalyst.encoders` is checked on every
 build of this repo (the `dropInGuard` module in `build.sbt` does exactly this rename and compiles the
 result against the real `spark-catalyst` jar, on a classpath with nothing but Spark and the Scala/JDK
-standard library, so any `protocatalyst.*` reference fails the build). Its entry point:
+standard library, so any `protocatalyst.*` reference fails the build). The same rename compiles
+against Spark master (`5.0.0-20261127.012411-103`, `-Werror`), and on master the file matches the
+whole parity corpus byte for byte (`tools/master-probe/`). One optional master-only tidy-up: the
+`LocalTime` leaf is obtained with `JavaTypeInference.encoderFor(classOf[LocalTime])`, so that the
+same file compiles on 4.1.2 (where it is the `LocalTimeEncoder` object) and on master (where it is
+`DEFAULT_LOCAL_TIME_ENCODER`). In-tree, write `DEFAULT_LOCAL_TIME_ENCODER` directly. The same applies
+to `QuotedAgnosticDerivation.scala`, the alternative candidate (REPORT §11c). The Mirror form's entry
+point:
 
 ```scala
 inline def deriveAgnosticEncoder[T](using m: Mirror.Of[T]): AgnosticEncoder[T]

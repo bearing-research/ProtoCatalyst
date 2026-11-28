@@ -7,12 +7,82 @@ import org.apache.spark.sql.catalyst.encoders.AgnosticEncoders.*
 import org.apache.spark.sql.catalyst.util.GenericArrayData
 import org.apache.spark.sql.types.{
   ArrayType,
+  CharType,
   DataType,
   DoubleType,
   Metadata,
   SQLUserDefinedType,
-  UserDefinedType
+  UserDefinedType,
+  VarcharType
 }
+
+// The parity corpus: structural mirrors of `AgnosticParityFixtures`' Scala 2.13 definitions (the
+// goldens are generated from those), plus Scala-3-only fixtures. Plain definitions, no test framework,
+// so `tools/master-probe` compiles this same file against Spark master.
+
+// === Original corpus (REPORT §8).
+// Top-level (NOT nested in the spec class): Spark's NewInstance needs an outer-scope pointer for
+// inner classes; top-level types have `outerPointerGetter = None`, matching our bridge. Structural
+// mirror of AgnosticParityFixtures.Person.
+case class Person(id: Int, name: String, active: Boolean, score: Double)
+
+// M1 leaf-coverage corpus — structural mirrors of AgnosticParityFixtures.
+case class Primitives(b: Boolean, by: Byte, sh: Short, i: Int, l: Long, f: Float, d: Double)
+case class Boxed(
+    b: java.lang.Boolean,
+    by: java.lang.Byte,
+    sh: java.lang.Short,
+    i: java.lang.Integer,
+    l: java.lang.Long,
+    f: java.lang.Float,
+    d: java.lang.Double
+)
+case class Scalars(
+    s: String,
+    bin: Array[Byte],
+    dec: BigDecimal,
+    jdec: java.math.BigDecimal,
+    bi: BigInt,
+    jbi: java.math.BigInteger
+)
+case class Temporal(
+    ld: java.time.LocalDate,
+    sd: java.sql.Date,
+    inst: java.time.Instant,
+    ts: java.sql.Timestamp,
+    ldt: java.time.LocalDateTime,
+    dur: java.time.Duration,
+    per: java.time.Period
+)
+
+// M2 recursive corpus — mirrors AgnosticParityFixtures.
+case class Address(street: String, zip: Int)
+case class Opts(oi: Option[Int], os: Option[String], od: Option[java.time.LocalDate])
+case class Colls(
+    ints: Seq[Int],
+    strs: List[String],
+    vec: Vector[Long],
+    set: Set[Int],
+    arr: Array[Double]
+)
+case class Maps(m1: Map[String, Int], m2: Map[Int, String])
+case class Nested(id: Int, addr: Address)
+// `nums: Seq[Option[Int]]` exercises a collection of a nullable wrapper (still leaf-backed).
+case class Wrapped(id: Int, nums: Seq[Option[Int]])
+// Collection/map/option OF a case class — derivable after the inline-given ProtoEncoder fix.
+case class Deep(id: Int, tags: Seq[Address], lookup: Map[String, Address], maybe: Option[Address])
+case class HasTuple(id: Int, pair: (String, Int), triple: (Long, Boolean, Double))
+// Tuple whose element is a case class — derived via the generic Mirror path, not the tuple givens.
+case class HasTupleCC(id: Int, pair: (String, Address))
+
+// Scala 3 enums — a feature Spark's reflection cannot encode (no oracle). The bridge DEFINES
+// behavior: a simple enum round-trips via a TransformingEncoder over String; a data-carrying ADT
+// is rejected (Spark's AgnosticEncoder has no sum-type representation).
+enum Color:
+  case Red, Green, Blue
+enum Shape:
+  case Circle(r: Double)
+  case Square(s: Double)
 
 // === Audit corpus (REPORT §11c) — structural mirrors of AgnosticParityFixtures' 2.13 definitions.
 // Spark-supported shapes the original 14 goldens did not exercise.
@@ -108,8 +178,8 @@ object ParityCanonical:
     case e: LocalDateEncoder       => s"LocalDate(len=${e.lenientSerialization})"
     case e: TimestampEncoder       => s"Timestamp(len=${e.lenientSerialization})"
     case e: InstantEncoder         => s"Instant(len=${e.lenientSerialization})"
-    case c: CharEncoder            => s"Char(${c.length})"
-    case v: VarcharEncoder         => s"Varchar(${v.length})"
+    case c: CharEncoder            => s"Char(${c.dataType.asInstanceOf[CharType].length})"
+    case v: VarcharEncoder         => s"Varchar(${v.dataType.asInstanceOf[VarcharType].length})"
     case j: JavaEnumEncoder[?]     => s"JavaEnum[${cname(j.clsTag.runtimeClass)}]"
     case s: ScalaEnumEncoder[?, ?] =>
       s"ScalaEnum[${cname(s.parent)},${cname(s.clsTag.runtimeClass)}]"

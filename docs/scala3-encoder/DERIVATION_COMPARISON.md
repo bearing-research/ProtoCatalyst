@@ -260,8 +260,14 @@ documented simpler alternative.**
   `Mirror`; and no user `given` hook (the same as Spark today; it could be added as an
   `Expr.summon` before the walk).
 
-Neither file has been compiled against a Spark 5.0.0 master snapshot since this audit. The
-2026-08-23 master probe (`tools/master-probe/`) covered A's earlier version.
+**On Spark master:** both forms were checked against the stock nightly `5.0.0-20261127.012411-103`
+(`tools/master-probe/`).
+- Both compile under Spark's package name.
+- Both match all of the 4.1.2 goldens there, structurally and byte for byte (128 checks).
+- Both pass typed `Dataset` workloads: groupByKey, joinWith, parquet.
+
+The only API drift was `LocalTimeEncoder`, which became a case class on master. Both files now get
+that leaf through `JavaTypeInference`, so they compile unchanged on 4.1.2 and on master.
 
 ---
 

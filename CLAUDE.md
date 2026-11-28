@@ -180,12 +180,17 @@ build profile (SPARK-58200). So the down-payment PR is no longer an available as
 encoder derivation remains untouched upstream** and is the contribution. Decision: target master, do
 not pursue 4.1.x backports.
 
-Master-snapshot validation is **done** (2026-08-23, `tools/master-probe/`): with SPARK-57548 +
-SPARK-58169 in place a Scala 3 driver runs end-to-end on 5.0.0-SNAPSHOT with no ProtoCatalyst patch
-(the snapshot predated both fixes, so the probe applies just those two), and
-`AgnosticDerivation.scala` compiles unchanged against 5.0.0 — no third wall on that path.
+Master-snapshot validation is **done** (`tools/master-probe/`, `scala-cli run tools/master-probe`
+from the repo root). On 2026-11-28 the stock nightly `5.0.0-20261127.012411-103` (which carries both
+fixes, nothing applied) ran a Scala 3 driver end to end. Both drop-in forms matched the 4.1.2
+goldens there, structurally and byte for byte (128/128), and passed typed workloads: groupByKey,
+joinWith, parquet. Both files also compile on master with only the package renamed. Master drifted
+once: `LocalTimeEncoder` became a case class. Both drop-ins now get that leaf via
+`JavaTypeInference.encoderFor(classOf[LocalTime])`, so they compile unchanged on 4.1.2 and master.
+The probe compiles the real files plus the shared test corpus (`ParityCorpus.scala`,
+`ParitySamples.scala`): keep those two free of munit and of non-drop-in `protocatalyst.*` code.
 
 Open directions: rescoped dev@spark pitch leading with the derivation; file the one remaining
-`DEFAULT_COMPANION` diagnostics issue; widen the master probe to the full `ExecutionWallSpec` corpus; tech-report polish + related work; later —
+`DEFAULT_COMPANION` diagnostics issue; tech-report polish + related work; later —
 cross-arch EC2 sweep (parked on AWS creds), second backend. There is one stale JIRA ticket (only the
 user has updated it). `sparkCatalyst` does not currently compile (pre-existing, `cteRelations` arity).

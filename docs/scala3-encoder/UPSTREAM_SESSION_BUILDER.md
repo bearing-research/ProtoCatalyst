@@ -118,9 +118,15 @@ What follows from targeting master:
   `filter`/`map`/`collect` pipeline round-trips. **There is no third wall on this path**, and
   `AgnosticDerivation.scala` compiled *unchanged* against 5.0.0, so the drop-in still applies to
   master's encoder API. Probe and reproduction: [`tools/master-probe/`](../../tools/master-probe/).
-  Caveats: small workload (not the `ExecutionWallSpec` corpus; no joins, aggregations, UDFs, parquet
-  or Connect), and that nightly predates the fixes by ~13 h so they were applied to its own sources
-  rather than built from master. Re-run unqualified once a nightly carries both.
+  Caveats at the time: a small workload, and fixes applied to the nightly's sources rather than built
+  from master.
+- **Re-run unqualified (2026-11-28):** the stock nightly `5.0.0-20261127.012411-103` carries both
+  fixes. With nothing applied:
+  - both drop-in forms match the whole parity corpus, structurally and byte for byte (128 checks);
+  - `groupByKey`, `joinWith` and parquet round-trips work.
+
+  One encoder-API drift was found and absorbed (`LocalTimeEncoder` became a case class). Details:
+  [`tools/master-probe/README.md`](../../tools/master-probe/README.md).
 - **Consequence:** `spark-reflection-patch` exists only for *released* 4.1.2. When the build moves to
   5.0.0 it can be retired — worth revisiting when 5.0.0 nears release.
 

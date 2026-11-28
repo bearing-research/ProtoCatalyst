@@ -1,79 +1,101 @@
 # master-probe — does a Scala 3 driver work on Spark master, unpatched?
 
-A standalone check that needs **nothing from this repo except one file**: it compiles
-`encoder-spark`'s drop-in `AgnosticDerivation.scala` against a published Spark master snapshot and
-runs a real typed `Dataset` query from Scala 3. That is deliberately the same file a Spark
-maintainer would take (REPORT §11b), so this doubles as a check that the drop-in still applies to
-master's encoder API.
+A standalone `scala-cli` check against a published Spark master snapshot. It needs nothing from this
+repo's build. It compiles the two drop-in derivations (`AgnosticDerivation.scala`, the Mirror form;
+`QuotedAgnosticDerivation.scala`, the `scala.quoted` form) and the parity corpus straight from their
+real locations (`//> using file`, never copied). So it tests exactly the files a Spark maintainer
+would take (REPORT §11b/§11c) against master's encoder API, from a Scala 3 process.
 
-## Result (2026-08-23, snapshot `5.0.0-20260823.002322-57`)
+## Result (2026-11-28, nightly `5.0.0-20261127.012411-103`, nothing applied)
 
-**A Scala 3 driver works end-to-end on master with no ProtoCatalyst patch**, given the two fixes that
-landed upstream that day (the snapshot predates them, so `apply-upstream-fixes.sh` applies just those
-two to its sources) ([SPARK-58169], [SPARK-57548] — see
-[`../../docs/scala3-encoder/UPSTREAM_SESSION_BUILDER.md`](../../docs/scala3-encoder/UPSTREAM_SESSION_BUILDER.md)):
+The nightly carries both upstream fixes ([SPARK-57548] lazy `universe`, [SPARK-58169]
+`getCompanionObject`; checked with `javap`), so this is **stock master**:
 
 ```
-PROBE derived encoder OK: struct<id:int,name:string,amount:bigint,price:decimal(38,18),day:date>
+PROBE spark-sql on classpath: package org.apache.spark.sql, Spark Project SQL API, version 5.0
+PROBE parity: 23 samples, 128 checks, 0 failed []
 PROBE SparkSession OK: 5.0.0-SNAPSHOT (org.apache.spark.sql.classic.SparkSession)
-PROBE count = 3
-PROBE typed filter+map+collect = List((b,20), (a,30))
-PROBE full round-trip = Row3(1,a,10,1.500000000000000000,2026-01-01)
+PROBE typed workloads (filter/map, groupByKey, joinWith, nested, enum, parquet) done
 PROBE RESULT: SCALA 3 DRIVER WORKS END-TO-END, NO PATCH
 ```
 
-Two findings worth keeping:
+What is checked, for **both** drop-in forms:
 
-1. **`AgnosticDerivation.scala` compiles unchanged against Spark 5.0.0.** No drift in
-   `AgnosticEncoders` between 4.1.2 and master affects the drop-in.
-2. **No third wall.** Once the session-builder and `ScalaReflection` walls are gone, nothing else
-   blocked this path — `spark-reflection-patch` is needed only because this repo builds against
-   *released* 4.1.2.
+1. **Parity with Spark 4.1.2's reflective goldens, on master.** Every `ParitySamples` entry (the
+   whole §8 + §11c corpus, 23 samples) is checked three ways:
+   - the structural dump equals the `*.agnostic` golden;
+   - the `UnsafeRow` that master's serializer writes equals the `rows/*.row` golden byte for byte;
+   - deserialize → reserialize gives the same bytes again.
 
-Run without the fixes and it stops exactly where expected:
+   In total: 128 checks, 0 failures. Master's serializer writes the same bytes from these encoders
+   as 4.1.2's reflective `encoderFor` did.
+2. **Scala-3-only shapes:** a Scala 3 enum field and a sealed family of case objects round-trip.
+3. **`LocalTime`:** the derived leaf *is* master's `DEFAULT_LOCAL_TIME_ENCODER`, and it round-trips
+   (with `spark.sql.timeType.enabled`, an internal flag that is off by default outside Spark's own
+   tests).
+4. **A stock `SparkSession.builder()`** returns a Classic session.
+5. **Typed `Dataset` workloads**, once per form: `filter`/`map`, `groupByKey`/`mapGroups`,
+   `joinWith`, a nested case class with `Seq`/`Map`/`Option` of case classes, an enum field, and a
+   parquet write/read.
+
+Separately, both files were compiled **with only the `package` line rewritten** to
+`org.apache.spark.sql.catalyst.encoders` against the same nightly, with `-Werror`. They compile
+clean. This is the `dropInGuard` check, run against master.
+
+**API drift found and fixed.** Master turned `AgnosticEncoders.LocalTimeEncoder` from a
+`case object` into `case class LocalTimeEncoder(precision: Int)`, with `DEFAULT_LOCAL_TIME_ENCODER`
+as the default. Both drop-ins referenced the 4.1.2 object, so neither compiled on master. Both now
+obtain the leaf with `JavaTypeInference.encoderFor(classOf[LocalTime])`. That is Spark's own lookup:
+a `Class` comparison, not Scala reflection. It returns the right value on each version, so the files
+compile unchanged on both. A master-only PR can write `DEFAULT_LOCAL_TIME_ENCODER` instead. The
+test-side dump had the same kind of drift (`CharEncoder`/`VarcharEncoder` now carry a `dt`, not a
+`length`) and reads the length from the data type now.
+
+### Scope — what this does not show
+
+- Spark Connect, UDFs, streaming and the SQL surface are not exercised; only `sql`, `catalyst`,
+  `sql-api` and `common-utils` are.
+- The goldens are 4.1.2's. Master's own `encoderFor` cannot be called from Scala 3 (it needs a
+  `TypeTag`), so "matches master's reflective encoder" is inferred, not measured: the same bytes come
+  out of master's serializer, and master's `ScalaReflection` dispatch for these types is unchanged
+  apart from `LocalTime`.
+
+## Earlier result (2026-08-23, snapshot `5.0.0-20260823.002322-57`)
+
+That nightly predated both fixes by ~13 h, so `apply-upstream-fixes.sh` re-applied them to its own
+sources. With them, the Mirror form derived, `SparkSession.builder()` worked, and one small typed
+pipeline round-tripped. Without them it stopped at the session:
 
 ```
-PROBE derived encoder OK: struct<...>          <- derivation itself needs no patch
 PROBE SparkSession FAILED java.lang.IllegalStateException:
       Cannot find a SparkSession implementation on the Classpath.
 ```
 
-## Scope — what this does not show
-
-- The workload is one `createDataset` plus typed `filter`/`map`/`collect` over
-  `Int/String/Long/BigDecimal/LocalDate`. It is **not** the `ExecutionWallSpec` corpus, and there are
-  no joins, aggregations, UDFs, parquet reads, or Connect paths.
-- Snapshot `-57` was built at 00:23 UTC on 2026-08-23; both fixes landed at ~13:38 UTC. So the run
-  above is *that nightly plus the two commits applied to its own sources*, not a true master build —
-  about 13 hours of drift. Once a nightly carries both fixes, drop the helper script and the result
-  becomes unqualified.
-- Only `sql`/`catalyst`/`sql-api`/`common-utils` are exercised.
+The helper is kept for re-running against snapshots older than the fixes.
 
 ## Running it
 
 ```bash
 export JAVA_HOME=/opt/homebrew/opt/openjdk@21
 
-# 1. Does the current nightly already contain SPARK-58169?
+# From the repository root: the goldens are read by repo-relative path.
+scala-cli run tools/master-probe
+
+# Optional: is the nightly new enough? (prints getCompanionObject when SPARK-58169 is in)
 cs fetch --repository https://repository.apache.org/content/repositories/snapshots \
   org.apache.spark:spark-common-utils_2.13:5.0.0-SNAPSHOT
 javap -p -cp <that jar> 'org.apache.spark.util.SparkClassUtils$' | grep -i companion
 
-# 2a. If YES — just run the probe; scala-cli resolves everything from the directives in the file.
-cp ../../encoder-spark/src/main/scala/protocatalyst/encoder/spark/AgnosticDerivation.scala .
-scala-cli run .
-
-# 2b. If NO — reconstruct master by applying both commits to the nightly's own sources,
-#     then prepend the result to the probe classpath.
-FIX=$(./apply-upstream-fixes.sh 5.0.0-20260823.002322-57)
-CP=$(scala-cli compile --print-class-path . | tail -1)
+# Older snapshot only: reconstruct the fixes and prepend them to the probe classpath.
+FIX=$(tools/master-probe/apply-upstream-fixes.sh 5.0.0-20260823.002322-57)
+CP=$(scala-cli compile --print-class-path tools/master-probe | tail -1)
 java --add-opens=java.base/java.lang=ALL-UNNAMED ... -cp "$FIX:$CP" MasterProbe
 ```
 
-(The probe carries its `//> using` directives inline — Scala version, the Apache snapshot repository,
-the Spark deps and the JDK 21 `--add-opens` set — so `scala-cli run .` is self-contained. Copy
-`AgnosticDerivation.scala` in beside it first; it is not duplicated here on purpose, so this always
-tests the real file rather than a stale copy.)
+The probe carries its `//> using` directives inline (Scala version, the Apache snapshot repository,
+the Spark deps, the JDK 21 `--add-opens` set and the source files it compiles), so
+`scala-cli run tools/master-probe` is self-contained. `ParityCorpus.scala` and `ParitySamples.scala`
+are the same files `encoderSpark`'s tests use, so the probe and the 4.1.2 suite cannot drift apart.
 
 [SPARK-57548]: https://github.com/apache/spark/pull/57303
 [SPARK-58169]: https://github.com/apache/spark/pull/57302

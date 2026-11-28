@@ -927,6 +927,16 @@ the Mirror form's `scalac` time per type (~4.4 vs ~9 ms warm), with ~30% less by
 looks, its failures are Spark's, and it costs less on both axes. Full audit, tables and caveats:
 [`DERIVATION_COMPARISON.md`](DERIVATION_COMPARISON.md).
 
+**Both forms hold on Spark master.** The stock nightly `5.0.0-20261127.012411-103` carries
+[SPARK-57548] and [SPARK-58169], with no ProtoCatalyst patch. On it:
+- both files compile under Spark's package with `-Werror`;
+- both match every 4.1.2 golden through master's serializer, structurally and byte for byte
+  (128/128);
+- both drive typed `groupByKey`, `joinWith` and parquet workloads from a Scala 3 process.
+
+Master's one encoder-API change on this path (`LocalTimeEncoder` is now a case class) was absorbed
+without forking the files ([`tools/master-probe/`](../../tools/master-probe/README.md)).
+
 ## §12. What this unlocks — and what it doesn't
 
 **Unlocks.** Spark can begin publishing Scala 3 artifacts for the typed API; the community can use
