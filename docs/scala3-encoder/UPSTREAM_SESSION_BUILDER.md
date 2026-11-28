@@ -111,11 +111,18 @@ What follows from targeting master:
 - **`spark-reflection-patch` becomes a local build accommodation, not a proposal.** It exists so this
   repo can drive *released* 4.1.2 from Scala 3. It should be described that way from now on — not as
   "the patch Spark should take", which is what it was before 2026-08-23.
-- **Open follow-up worth doing:** build this project against a master snapshot and see whether a
-  Scala 3 driver runs end-to-end with **no** local patch. That is the natural validation of the two
-  upstream fixes and would let the patch module be retired. It is untested here — the two documented
-  walls are fixed, but [SPARK-58166] and [SPARK-58168] landing alongside them suggests others were
-  found, and this project has not swept for more. Do not claim master is clear until it is run.
+- **Validated (2026-08-23): a Scala 3 driver works on master with no ProtoCatalyst patch** — only
+  the two upstream fixes. Run against snapshot `5.0.0-20260823.002322-57`, which predates them, with
+  SPARK-58169 + SPARK-57548 re-applied locally to that nightly's own sources
+  (`tools/master-probe/apply-upstream-fixes.sh`). With those, `deriveAgnosticEncoder` derives, stock `SparkSession.builder()` returns a Classic session, and a typed
+  `filter`/`map`/`collect` pipeline round-trips. **There is no third wall on this path**, and
+  `AgnosticDerivation.scala` compiled *unchanged* against 5.0.0, so the drop-in still applies to
+  master's encoder API. Probe and reproduction: [`tools/master-probe/`](../../tools/master-probe/).
+  Caveats: small workload (not the `ExecutionWallSpec` corpus; no joins, aggregations, UDFs, parquet
+  or Connect), and that nightly predates the fixes by ~13 h so they were applied to its own sources
+  rather than built from master. Re-run unqualified once a nightly carries both.
+- **Consequence:** `spark-reflection-patch` exists only for *released* 4.1.2. When the build moves to
+  5.0.0 it can be retired — worth revisiting when 5.0.0 nears release.
 
 ## §4. The one thing left to file — `DEFAULT_COMPANION` discards the cause
 
