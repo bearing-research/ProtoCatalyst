@@ -187,3 +187,53 @@ class ExecutionWallSpec extends FunSuite:
     assertEquals(back.vec, c.vec)
     assertEquals(back.set, c.set)
     assertEquals(back.arr.toSeq, c.arr.toSeq)
+
+  // === Leaves and shapes the cases above never executed (audit, REPORT §11c): every Spark scalar and
+  // === temporal leaf in the parity corpus, Seq[Option], tuples, and the Scala-3 enum superset. ===
+
+  private val scalars = Scalars(
+    "s",
+    Array[Byte](1, 2),
+    BigDecimal("1.5"),
+    new java.math.BigDecimal("2.5"),
+    BigInt(7),
+    java.math.BigInteger.valueOf(8)
+  )
+  private def assertScalars(back: Scalars): Unit =
+    // Spark's default Decimal(38,18) rescales java.math.BigDecimal; its equals is scale-sensitive.
+    assertEquals(back.copy(bin = null, jdec = null), scalars.copy(bin = null, jdec = null))
+    assertEquals(back.jdec.compareTo(scalars.jdec), 0)
+    assertEquals(back.bin.toSeq, scalars.bin.toSeq)
+  private val temporal = Temporal(
+    java.time.LocalDate.of(2026, 1, 2),
+    java.sql.Date.valueOf("2026-01-02"),
+    java.time.Instant.parse("2026-01-02T03:04:05Z"),
+    java.sql.Timestamp.valueOf("2026-01-02 03:04:05"),
+    java.time.LocalDateTime.of(2026, 1, 2, 3, 4, 5),
+    java.time.Duration.ofSeconds(90),
+    java.time.Period.of(1, 2, 0) // Spark normalizes P14M → P1Y2M
+  )
+  private val wrapped = Wrapped(1, Seq(Some(1), None, Some(3)))
+  private val tuple3 = (1, "x", 2.5)
+  private val hasTuple = HasTuple(3, ("k", 5), (7L, true, 2.5))
+
+  test("scalars (String, Binary, Scala/Java decimal, BigInt/BigInteger) round-trip"):
+    assertScalars(roundTrip(scalars))
+  test("temporal leaves round-trip"):
+    assertEquals(roundTrip(temporal), temporal)
+  test("Seq[Option[Int]] and a top-level tuple round-trip"):
+    assertEquals(roundTrip(wrapped), wrapped)
+    assertEquals(roundTrip(tuple3), tuple3)
+
+  test("DROP-IN: scalars (String, Binary, Scala/Java decimal, BigInt/BigInteger) round-trip"):
+    assertScalars(roundTripDropIn(scalars))
+  test("DROP-IN: temporal leaves round-trip"):
+    assertEquals(roundTripDropIn(temporal), temporal)
+  test("DROP-IN: Seq[Option[Int]] and a top-level tuple round-trip"):
+    assertEquals(roundTripDropIn(wrapped), wrapped)
+    assertEquals(roundTripDropIn(tuple3), tuple3)
+  test("DROP-IN: tuple fields round-trip"):
+    assertEquals(roundTripDropIn(hasTuple), hasTuple)
+  test("DROP-IN: simple Scala 3 enum, top-level and as a field, round-trips"):
+    assertEquals(roundTripDropIn[Color](Color.Green), Color.Green)
+    assertEquals(roundTripDropIn(Painted(1, Color.Blue)), Painted(1, Color.Blue))

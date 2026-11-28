@@ -22,7 +22,7 @@ lazy val commonSettings = Seq(
 // Note: spark module excluded until Spark 4.0 Scala 3 artifacts are published
 lazy val root = project
   .in(file("."))
-  .aggregate(proto, core, encoder, arrow, executor, query, sqlParser, benchmarks, benchmarkSpark, sparkCatalyst, encoderSpark, mlCore, mlQuery)
+  .aggregate(proto, core, encoder, arrow, executor, query, sqlParser, benchmarks, benchmarkSpark, sparkCatalyst, encoderSpark, dropInGuard, mlCore, mlQuery)
   .settings(
     name := "protocatalyst",
     publish / skip := true
@@ -285,27 +285,15 @@ lazy val encoderSpark = project
       "org.apache.arrow" % "arrow-memory-netty" % "18.3.0",
       "org.apache.arrow" % "arrow-vector" % "18.3.0"
     ),
-    // Drop-in proof. `AgnosticDerivation.scala` is the file Spark would take verbatim (REPORT §11b,
-    // README "Migrating to Spark"). This generator compiles a copy of it with ONLY its package line
-    // rewritten to Spark's own encoder package — a split package with the spark-catalyst jar. If the
-    // real file ever stops compiling as a member of `org.apache.spark.sql.catalyst.encoders` (e.g. it
-    // picks up a `protocatalyst.*` dependency), the build breaks. So the "rename the package and it is
-    // encoderFor's replacement" claim is verified on every build, not asserted.
-    Compile / sourceGenerators += Def.task {
-      val real = baseDirectory.value / "src/main/scala/protocatalyst/encoder/spark/AgnosticDerivation.scala"
-      val out = (Compile / sourceManaged).value / "org/apache/spark/sql/catalyst/encoders/AgnosticDerivation.scala"
-      val rewritten = IO
-        .read(real)
-        .replaceFirst("(?m)^package protocatalyst\\.encoder\\.spark$", "package org.apache.spark.sql.catalyst.encoders")
-      IO.write(out, rewritten)
-      Seq(out)
-    }.taskValue,
     Test / javaOptions ++= Seq(
       "--add-opens=java.base/sun.nio.fs=ALL-UNNAMED",
       "--add-opens=java.base/java.lang=ALL-UNNAMED",
       "--add-opens=java.base/java.util=ALL-UNNAMED",
       "--add-opens=java.base/java.nio=ALL-UNNAMED",
-      "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED"
+      "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+      // Spark's java.sql.Date/Timestamp conversions (SparkDateTimeUtils → sun.util.calendar.ZoneInfo);
+      // Spark's launcher passes this too (JavaModuleOptions).
+      "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED"
     ),
     Test / fork := true,
     // TpchDbgenIntegrationSpec reads data/tpch/<sf>/*.tbl with project-root-relative paths.
@@ -318,6 +306,44 @@ lazy val encoderSpark = project
       patched ++ (Test / fullClasspath).value
     }
   )
+
+// Drop-in proof. `AgnosticDerivation.scala` is the file Spark would take verbatim (REPORT §11b,
+// README "Migrating to Spark"), and `QuotedAgnosticDerivation.scala` is the alternative candidate
+// (REPORT §11c). This module compiles a copy of each with ONLY its package line rewritten to Spark's
+// own encoder package (a split package with the spark-catalyst jar), on a classpath that holds
+// nothing but Spark and the Scala/JDK standard library — no ProtoCatalyst module. So any
+// `protocatalyst.*` reference, qualified or not, breaks `sbt compile`: the "rename the package and it
+// is encoderFor's replacement" claim is verified on every build, not asserted. Nothing depends on it.
+lazy val dropInGuard = project
+  .in(file("encoder-spark/drop-in-guard"))
+  .settings(
+    name := "protocatalyst-drop-in-guard",
+    commonSettings,
+    publish / skip := true,
+    libraryDependencies ++= Seq(
+      ("org.apache.spark" %% "spark-sql" % "4.1.2")
+        .cross(CrossVersion.for3Use2_13)
+        .exclude("org.scala-lang.modules", "scala-xml_2.13"),
+      ("org.apache.spark" %% "spark-catalyst" % "4.1.2")
+        .cross(CrossVersion.for3Use2_13)
+        .exclude("org.scala-lang.modules", "scala-xml_2.13")
+    ),
+    Compile / sourceGenerators += Def.task {
+      val srcDir = (encoderSpark / baseDirectory).value / "src/main/scala/protocatalyst/encoder/spark"
+      Seq("AgnosticDerivation.scala", "QuotedAgnosticDerivation.scala").map { file =>
+        val out = (Compile / sourceManaged).value / "org/apache/spark/sql/catalyst/encoders" / file
+        val original = IO.read(srcDir / file)
+        val rewritten = original.replaceFirst(
+          "(?m)^package protocatalyst\\.encoder\\.spark$",
+          "package org.apache.spark.sql.catalyst.encoders"
+        )
+        require(rewritten != original, s"$file: expected `package protocatalyst.encoder.spark`")
+        IO.write(out, rewritten)
+        out
+      }
+    }.taskValue
+  )
+
 
 // Spark Catalyst integration module (Scala 2.13) - Convert ProtoLogicalPlan to Spark LogicalPlan
 // Note: This module is standalone (no dependency on Scala 3 modules) to avoid version conflicts

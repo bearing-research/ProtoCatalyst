@@ -36,8 +36,9 @@ the file is its package line:
 ```
 
 That this file compiles as a member of `org.apache.spark.sql.catalyst.encoders` is checked on every
-build of this repo (the `encoderSpark` `sourceGenerator` in `build.sbt` does exactly this rename and
-compiles the result against the real `spark-catalyst` jar). Its entry point:
+build of this repo (the `dropInGuard` module in `build.sbt` does exactly this rename and compiles the
+result against the real `spark-catalyst` jar, on a classpath with nothing but Spark and the Scala/JDK
+standard library, so any `protocatalyst.*` reference fails the build). Its entry point:
 
 ```scala
 inline def deriveAgnosticEncoder[T](using m: Mirror.Of[T]): AgnosticEncoder[T]
@@ -51,7 +52,9 @@ On the Scala 3 build, call the derivation instead — through the existing no-`T
 
 ```scala
 // Scala 3 build:
-def apply[T](using Mirror.Of[T]): ExpressionEncoder[T] =
+import org.apache.spark.sql.catalyst.encoders.AgnosticDerivation.{deriveAgnosticEncoder, given}
+
+inline def apply[T](using Mirror.Of[T]): ExpressionEncoder[T] =   // inline: T must be concrete at the call site
   ExpressionEncoder(deriveAgnosticEncoder[T])     // was: ExpressionEncoder(ScalaReflection.encoderFor[T])
 // Scala 2.13 build: unchanged (ScalaReflection.encoderFor).
 ```
@@ -84,7 +87,7 @@ is two lines.** Reference diff:
    the universe in stock Spark — so without it, `lazy` alone still crashes on the first serialize.
 
 Together (1)+(2) are the proven minimum: the in-repo `ExecutionWallSpec` runs Spark's *2.13*
-`ScalaReflection` from a Scala 3 process and round-trips the whole corpus on exactly these two lines.
+`ScalaReflection` from a Scala 3 process and round-trips the whole §8 corpus on exactly these two lines.
 
 **Scope note — `lazy val` is a cross-version accommodation, not a native-Scala-3 need.** `universe`
 matters only where it *exists* — the **2.13** object, including when Spark's 2.13 jars are consumed from

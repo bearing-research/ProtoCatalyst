@@ -1,0 +1,1 @@
+Product[Box](value:PrimitiveIntEncoder!,items:Iterable[scala.collection.immutable.Seq,PrimitiveIntEncoder,cn=false,len=false]?)

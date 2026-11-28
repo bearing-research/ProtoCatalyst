@@ -1,0 +1,38 @@
+# 2026-11-28T23:09:33Z scala=3.8.1 x86_64
+# git  0 dirty files
+## N=25 warm (in-process, 3 warm-up + 5 measured)
+RESULT variant=none median_ms=49 min_ms=48 max_ms=79 bytecode_bytes=4468 rounds=[79, 51, 49, 49, 48]
+RESULT variant=mirror median_ms=321 min_ms=307 max_ms=328 bytecode_bytes=49239 rounds=[325, 328, 308, 307, 321]
+RESULT variant=quoted median_ms=217 min_ms=210 max_ms=237 bytecode_bytes=37515 rounds=[237, 217, 210, 210, 222]
+RESULT variant=bridge median_ms=285 min_ms=273 max_ms=314 bytecode_bytes=60067 rounds=[303, 285, 314, 281, 273]
+## N=25 cold (fresh JVM, first compile; 3 JVMs per variant)
+COLD jvm=1 variant=none median_ms=1231 min_ms=1231 max_ms=1231 bytecode_bytes=4468 rounds=[1231]
+COLD jvm=2 variant=none median_ms=1246 min_ms=1246 max_ms=1246 bytecode_bytes=4468 rounds=[1246]
+COLD jvm=3 variant=none median_ms=1302 min_ms=1302 max_ms=1302 bytecode_bytes=4468 rounds=[1302]
+COLD jvm=1 variant=mirror median_ms=3203 min_ms=3203 max_ms=3203 bytecode_bytes=49239 rounds=[3203]
+COLD jvm=2 variant=mirror median_ms=2963 min_ms=2963 max_ms=2963 bytecode_bytes=49239 rounds=[2963]
+COLD jvm=3 variant=mirror median_ms=3207 min_ms=3207 max_ms=3207 bytecode_bytes=49239 rounds=[3207]
+COLD jvm=1 variant=quoted median_ms=2666 min_ms=2666 max_ms=2666 bytecode_bytes=37515 rounds=[2666]
+COLD jvm=2 variant=quoted median_ms=2441 min_ms=2441 max_ms=2441 bytecode_bytes=37515 rounds=[2441]
+COLD jvm=3 variant=quoted median_ms=2425 min_ms=2425 max_ms=2425 bytecode_bytes=37515 rounds=[2425]
+COLD jvm=1 variant=bridge median_ms=2943 min_ms=2943 max_ms=2943 bytecode_bytes=60067 rounds=[2943]
+COLD jvm=2 variant=bridge median_ms=3203 min_ms=3203 max_ms=3203 bytecode_bytes=60067 rounds=[3203]
+COLD jvm=3 variant=bridge median_ms=3156 min_ms=3156 max_ms=3156 bytecode_bytes=60067 rounds=[3156]
+## N=100 warm (in-process, 3 warm-up + 5 measured)
+RESULT variant=none median_ms=65 min_ms=61 max_ms=86 bytecode_bytes=15442 rounds=[81, 65, 64, 61, 86]
+RESULT variant=mirror median_ms=967 min_ms=920 max_ms=1106 bytecode_bytes=182195 rounds=[1106, 927, 920, 969, 967]
+RESULT variant=quoted median_ms=501 min_ms=468 max_ms=505 bytecode_bytes=131162 rounds=[501, 503, 468, 505, 500]
+RESULT variant=bridge median_ms=858 min_ms=825 max_ms=883 bytecode_bytes=224111 rounds=[872, 825, 858, 883, 849]
+## N=100 cold (fresh JVM, first compile; 3 JVMs per variant)
+COLD jvm=1 variant=none median_ms=1518 min_ms=1518 max_ms=1518 bytecode_bytes=15442 rounds=[1518]
+COLD jvm=2 variant=none median_ms=1535 min_ms=1535 max_ms=1535 bytecode_bytes=15442 rounds=[1535]
+COLD jvm=3 variant=none median_ms=1484 min_ms=1484 max_ms=1484 bytecode_bytes=15442 rounds=[1484]
+COLD jvm=1 variant=mirror median_ms=4179 min_ms=4179 max_ms=4179 bytecode_bytes=182195 rounds=[4179]
+COLD jvm=2 variant=mirror median_ms=5082 min_ms=5082 max_ms=5082 bytecode_bytes=182195 rounds=[5082]
+COLD jvm=3 variant=mirror median_ms=4709 min_ms=4709 max_ms=4709 bytecode_bytes=182195 rounds=[4709]
+COLD jvm=1 variant=quoted median_ms=3587 min_ms=3587 max_ms=3587 bytecode_bytes=131162 rounds=[3587]
+COLD jvm=2 variant=quoted median_ms=3595 min_ms=3595 max_ms=3595 bytecode_bytes=131162 rounds=[3595]
+COLD jvm=3 variant=quoted median_ms=3361 min_ms=3361 max_ms=3361 bytecode_bytes=131162 rounds=[3361]
+COLD jvm=1 variant=bridge median_ms=4126 min_ms=4126 max_ms=4126 bytecode_bytes=224111 rounds=[4126]
+COLD jvm=2 variant=bridge median_ms=4432 min_ms=4432 max_ms=4432 bytecode_bytes=224111 rounds=[4432]
+COLD jvm=3 variant=bridge median_ms=4656 min_ms=4656 max_ms=4656 bytecode_bytes=224111 rounds=[4656]

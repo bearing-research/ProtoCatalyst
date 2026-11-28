@@ -131,7 +131,7 @@ def main(path):
             print(
                 "   sides, so a few % either way is that, not the encoder: the row path is"
             )
-            print("   byte-identical by construction and verified in UnsafeRowParitySpec.)")
+            print("   byte-identical by construction and verified in RowBytesParitySpec.)")
         print()
 
     print("* encoder: 1st after session — Spark's one-time init on first encoder use in a live")

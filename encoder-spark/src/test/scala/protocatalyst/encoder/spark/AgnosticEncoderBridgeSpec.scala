@@ -3,10 +3,10 @@ package protocatalyst.encoder.spark
 import java.nio.file.{Files, Paths}
 
 import munit.FunSuite
-import org.apache.spark.sql.catalyst.encoders.{AgnosticEncoder, ExpressionEncoder}
-import org.apache.spark.sql.catalyst.encoders.AgnosticEncoders.*
+import org.apache.spark.sql.catalyst.encoders.ExpressionEncoder
 
 import protocatalyst.encoder.ProtoEncoder
+import protocatalyst.encoder.spark.ParityCanonical.canonical
 
 // Top-level (NOT nested in the spec class): Spark's NewInstance needs an outer-scope pointer for
 // inner classes; top-level types have `outerPointerGetter = None`, matching our bridge. Structural
@@ -77,36 +77,8 @@ enum Shape:
   */
 class AgnosticEncoderBridgeSpec extends FunSuite:
 
-  /** Canonical, class-name-normalized structural dump — identical logic to the 2.13 generator. */
-  private def canonical(e: AgnosticEncoder[?]): String = e match
-    case p: ProductEncoder[?] =>
-      "Product[" + p.clsTag.runtimeClass.getSimpleName + "](" +
-        p.fields
-          .map(f => f.name + ":" + canonical(f.enc) + (if f.nullable then "?" else "!"))
-          .mkString(",") + ")"
-    case o: OptionEncoder[?]      => "Option[" + canonical(o.elementEncoder) + "]"
-    case a: ArrayEncoder[?]       => "Array[" + canonical(a.element) + ",cn=" + a.containsNull + "]"
-    case i: IterableEncoder[?, ?] =>
-      "Iterable[" + i.clsTag.runtimeClass.getSimpleName + "," + canonical(i.element) +
-        ",cn=" + i.containsNull + "]"
-    case m: MapEncoder[?, ?, ?] =>
-      "Map[" + canonical(m.keyEncoder) + "," + canonical(m.valueEncoder) +
-        ",vcn=" + m.valueContainsNull + "]"
-    // Parametric leaves: capture precision/scale and lenientSerialization so the dump is rigorous.
-    case d: ScalaDecimalEncoder => s"ScalaDecimal(${d.dt.precision},${d.dt.scale})"
-    case d: JavaDecimalEncoder  =>
-      s"JavaDecimal(${d.dt.precision},${d.dt.scale},len=${d.lenientSerialization})"
-    case d: SparkDecimalEncoder => s"SparkDecimal(${d.dt.precision},${d.dt.scale})"
-    case e: DateEncoder         => s"Date(len=${e.lenientSerialization})"
-    case e: LocalDateEncoder    => s"LocalDate(len=${e.lenientSerialization})"
-    case e: TimestampEncoder    => s"Timestamp(len=${e.lenientSerialization})"
-    case e: InstantEncoder      => s"Instant(len=${e.lenientSerialization})"
-    case c: CharEncoder         => s"Char(${c.length})"
-    case v: VarcharEncoder      => s"Varchar(${v.length})"
-    case t: TransformingEncoder[?, ?] =>
-      s"Transforming[${t.clsTag.runtimeClass.getSimpleName},${canonical(t.transformed)}]"
-    case leaf => leaf.getClass.getSimpleName.stripSuffix("$")
 
+  // The shared canonical dump (`ParityCanonical`, the same yardstick as the 2.13 generator).
   private def loadGolden(name: String): String =
     val path = Paths.get("encoder-spark/src/test/resources/agnostic-parity", s"$name.agnostic")
     if !Files.exists(path) then
@@ -183,15 +155,15 @@ class AgnosticEncoderBridgeSpec extends FunSuite:
   // ExecutionWallSpec.
   test("UUID → String-backed TransformingEncoder (Spark's reflection has no UUID encoder)"):
     val ours = AgnosticEncoderBridge.toAgnostic(summon[ProtoEncoder[java.util.UUID]])
-    assertEquals(canonical(ours), "Transforming[UUID,StringEncoder]")
+    assertEquals(canonical(ours), "Transforming[java.util.UUID,StringEncoder]")
 
   test("OffsetDateTime → String-backed TransformingEncoder (lossless ISO-8601, preserves offset)"):
     val ours = AgnosticEncoderBridge.toAgnostic(summon[ProtoEncoder[java.time.OffsetDateTime]])
-    assertEquals(canonical(ours), "Transforming[OffsetDateTime,StringEncoder]")
+    assertEquals(canonical(ours), "Transforming[java.time.OffsetDateTime,StringEncoder]")
 
   test("ZonedDateTime → String-backed TransformingEncoder"):
     val ours = AgnosticEncoderBridge.toAgnostic(summon[ProtoEncoder[java.time.ZonedDateTime]])
-    assertEquals(canonical(ours), "Transforming[ZonedDateTime,StringEncoder]")
+    assertEquals(canonical(ours), "Transforming[java.time.ZonedDateTime,StringEncoder]")
 
   test("ExpressionEncoder builds from our AgnosticEncoder; schema is reflection-free & Spark-correct"):
     val ours = AgnosticEncoderBridge.toAgnostic(ProtoEncoder.derived[Person])

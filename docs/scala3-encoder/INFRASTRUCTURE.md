@@ -102,13 +102,18 @@ Because `encoderFor[T: TypeTag]` is 2.13-only, the goldens are generated on the 
 asserted on the 3 side:
 
 - `benchmark-spark` (2.13) — `AgnosticParityFixtures` runs `ScalaReflection.encoderFor[T]`, dumps a
-  canonical (class-name-normalized) structure, writes `*.agnostic` files into
-  `encoder-spark/src/test/resources/agnostic-parity/`.
+  canonical structure (every non-closure field; corpus classes by simple name), writes `*.agnostic`
+  files into `encoder-spark/src/test/resources/agnostic-parity/`, and the `UnsafeRow` bytes Spark
+  writes for one fixed value per type into `rows/*.row`.
 - `encoder-spark` (3) — `AgnosticEncoderBridgeSpec` derives the same type with `ProtoEncoder.derived`
   + the bridge and asserts its canonical dump equals the golden.
 - `encoder-spark` (3) — `AgnosticDerivationSpec` does the same against the **same goldens** for the
   single-macro upstream form (`AgnosticDerivation.deriveAgnosticEncoder`, REPORT §11b), which emits
   `AgnosticEncoder` directly with no `ProtoType`/bridge layer.
+- `encoder-spark` (3) — `QuotedAgnosticDerivationSpec` and `MirrorDerivationAuditSpec`: the
+  `scala.quoted` alternative and the audit of the `Mirror` form (REPORT §11c).
+- `encoder-spark` (3) — `RowBytesParitySpec` serializes the same values through each derived encoder
+  and asserts byte-identical `UnsafeRow`s against `rows/*.row`.
 
 The user case class lives in different packages on each side, so the canonical dump compares
 `ClassTag`s by *simple* name. This is the same cross-compile fixture pattern the Arrow wire-format
@@ -148,6 +153,23 @@ sbt 'benchmarks/Jmh/run -f 1 -wi 3 -i 5 -t 8  EncoderDerivationBenchmarks'
 # Publication fidelity: -f 3 -wi 5 -i 10 (the @Fork/@Warmup/@Measurement defaults on the classes)
 ```
 
+`EncoderDerivationBenchmarks` times the **bridge** path. The upstream drop-ins are timed by
+`DerivationApproachBenchmarks`, which runs the Mirror form, the `scala.quoted` form and the bridge
+side by side (`mirror*`, `quoted*`, `bridge*` × `Lineitem`/`Mixed`). The whole REPORT §11c sequence
+(warm-up, both forms at 1 and 8 threads, `-prof gc`, Spark's baseline, then the scalac harness
+`scripts/compile-bench/run.sh`) is one script, strictly sequential:
+
+```bash
+sbt 'benchmarks/Jmh/run -f 3 -wi 5 -i 5 -t 1 DerivationApproachBenchmarks'
+scripts/derivation-bench-pod.sh <repo_dir> <out_dir>   # needs JDK 21, sbt, python3, git; Linux (reads /proc, lscpu)
+```
+
+The cited run used a RunPod `cpu5c` CPU pod (16 vCPU = 8 dedicated EPYC 9575F cores,
+`eclipse-temurin:21-jdk-jammy` + sbt 1.12.1): ~20 min of benchmarks, ~25 min of pod time at $0.56/hr (≈ $0.23). Its artifacts are
+committed in `docs/scala3-encoder/data/20261128-derivation-runpod-cpu5c/`. Pick a machine whose
+cores are dedicated (check `cpuset.cpus.effective`): the M1 used for §9 is fine when idle, but
+local load from other jobs moved the 1-thread numbers by up to ±40%.
+
 ### 4.2b Multi-tenant experiment (operator view: throughput + tail latency)
 
 Models a multi-threaded application that builds typed `Dataset`s concurrently (a query-serving
@@ -164,8 +186,10 @@ sbt 'benchmarks/runMain protocatalyst.bench.MultiTenantDerivation'              
 ### 4.2c Cold-start probe (the everyday, concurrency-free cost)
 
 First reflective derivation in a fresh JVM (forces `scala.reflect.runtime.universe`) vs warm
-steady-state — the ~1 s per-JVM cold start short-lived drivers pay every run (REPORT §9). One number
-per fresh JVM, so run it a few times:
+steady-state (REPORT §9). Reflective side only: its ~1 s also includes class loading and the first
+`ExpressionEncoder` construction, which the compile-time path pays too. The part compile-time
+derivation avoids is ~0.4 s per JVM, measured on both sides by the real-query benchmark (REPORT
+§10b). One number per fresh JVM, so run it a few times:
 
 ```bash
 sbt 'benchmarkSpark/runMain org.apache.spark.sql.protocatalyst.ColdStartProbe'
@@ -177,7 +201,8 @@ After adding a type to the corpus (both `AgnosticParityFixtures` on 2.13 and the
 
 ```bash
 sbt 'benchmarkSpark/runMain org.apache.spark.sql.protocatalyst.AgnosticParityFixtures'
-sbt 'encoderSpark/testOnly *AgnosticEncoderBridgeSpec'    # assert against the new goldens
+sbt 'encoderSpark/testOnly *AgnosticEncoderBridgeSpec *AgnosticDerivationSpec *QuotedAgnosticDerivationSpec *RowBytesParitySpec'
+sbt dropInGuard/compile    # the drop-in files still compile under Spark's package, Spark-only classpath
 ```
 
 ### 4.4 Use the bridge from code
@@ -196,12 +221,12 @@ val row      = enc.createSerializer()(value)      // executes only with the §3.
 
 A reviewer's first question. Short answer: the sbt/JMH harness is *excluded* from the measurement,
 and the cross-version setup is a fair same-contract comparison — with one asymmetry we state openly.
-Full treatment is in `REPORT.md` §9 ("Measurement validity"); summary:
+Full treatment is in `REPORT.md` §9c ("Measurement validity"); summary:
 
 - **sbt is not in the measured JVM.** JMH forks a fresh JVM per `-f`; sbt only launches it. Harness
   and class-loading overhead land in warmup, not measurement.
 - **Warmup excludes JIT + one-time init.** Spark's first-derivation cold start (~1 s in a fresh JVM,
-  dominated by `scala.reflect.runtime.universe` init; REPORT §9) happens during warmup, so the
+  ~0.4 s of it reflective cost the compile-time path avoids; REPORT §9, §10b) happens during warmup, so the
   reported per-op Spark number *understates* real-world cost — a conservative bias against our own
   result.
 - **Same JVM/hardware/JMH config on both sides.** The two suites differ only in the thing under
@@ -213,7 +238,7 @@ Full treatment is in `REPORT.md` §9 ("Measurement validity"); summary:
 
 ## See also
 
-- `REPORT.md` — the writeup (blocker → replacement → results → migration), incl. §9 validity.
+- `REPORT.md` — the writeup (blocker → replacement → results → migration), incl. §9c validity.
 - `REFLECTION_REPLACEMENT.md` — bridge design, decisions, milestones, §2.1.1 wall patch.
 - `SCALA3_SUPERSET.md` — behaviors beyond Spark's encoder model.
 - `BENCHMARKS.md` — the benchmark suite, methodology (statistics/ablations/disclosure), and EC2 /

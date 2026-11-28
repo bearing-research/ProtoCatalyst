@@ -4,8 +4,12 @@ package org.apache.spark.sql.protocatalyst
 
 import java.io.{File, PrintWriter}
 
+import scala.reflect.runtime.universe.TypeTag
+
 import org.apache.spark.sql.catalyst.encoders.{AgnosticEncoder, ExpressionEncoder}
+import org.apache.spark.sql.catalyst.expressions.UnsafeRow
 import org.apache.spark.sql.catalyst.encoders.AgnosticEncoders._
+import org.apache.spark.sql.types.Metadata
 
 /** Generates golden `AgnosticEncoder` structural dumps from Spark's reflective
   * `ScalaReflection.encoderFor` (via `ExpressionEncoder[T]().encoder`). The Scala 3 side
@@ -14,8 +18,9 @@ import org.apache.spark.sql.catalyst.encoders.AgnosticEncoders._
   * (design doc D2/D6). `encoderFor[T: TypeTag]` is Scala-2.13-only, so the golden must be produced
   * here, not on the Scala 3 side.
   *
-  * The dump uses class **simple** names so it is stable across the 2.13/Scala-3 module boundary
-  * (the user case class lives in different packages on each side).
+  * The dump uses **simple** names for user classes so it is stable across the 2.13/Scala-3 module
+  * boundary (the user case class lives in different packages on each side), and full names for
+  * library classes.
   *
   * Re-run: `sbt 'benchmarkSpark/runMain org.apache.spark.sql.protocatalyst.AgnosticParityFixtures'`
   */
@@ -68,25 +73,59 @@ case class HasTuple(id: Int, pair: (String, Int), triple: (Long, Boolean, Double
 // givens can't summon a bare case-class element); Spark encodes it as Product[Tuple2] with _1/_2.
 case class HasTupleCC(id: Int, pair: (String, Address))
 
+// Audit corpus (REPORT §11c): Spark-supported shapes the 14 originals did not exercise. Spark's
+// `encoderFor` dispatches by *subtype*, so collection subtypes and the Spark-only leaves matter.
+case class MoreColls(
+    iseq: IndexedSeq[Int],
+    buf: scala.collection.mutable.ArrayBuffer[String],
+    cseq: scala.collection.Seq[Int],
+    lset: scala.collection.immutable.ListSet[Int],
+    arrS: Array[String],
+    arrA: Array[Address])
+case class SparkLeaves(
+    dec: org.apache.spark.sql.types.Decimal,
+    ci: org.apache.spark.unsafe.types.CalendarInterval)
+case class Box[A](value: A, items: Seq[A])
+case class JavaEnums(day: java.time.DayOfWeek, unit: java.util.concurrent.TimeUnit)
+object Level extends Enumeration {
+  type Level = Value
+  val Low, High = Value
+}
+case class ScalaEnum(level: Level.Level)
+case class Meters(v: Double) extends AnyVal
+case class ValueClass(id: Int, m: Meters)
+case class NestedColls(
+    grid: Seq[Seq[Int]],
+    oo: Option[Option[String]],
+    mo: Map[String, Seq[Address]],
+    os: Option[Seq[Address]])
+
 object AgnosticParityFixtures {
 
-  /** Canonical, class-name-normalized structural dump of an AgnosticEncoder. Kept in sync with the
-    * identical helper in the Scala 3 spec.
+  /** Canonical structural dump of an AgnosticEncoder. Kept in sync with the identical helper in the
+    * Scala 3 spec (`ParityCanonical`).
+    *
+    * Every field of every node is rendered except closures (`Codec` providers, the outer-pointer
+    * function itself — only its presence). Library classes (`scala.*`, `java.*`) are rendered by
+    * full name, so `collection.Seq` and `immutable.Seq` differ; user classes by simple name, because
+    * the corpus lives in a different package on each side of the 2.13/Scala-3 boundary.
     */
+  def cname(c: Class[_]): String =
+    if (c.getName.startsWith("scala.") || c.getName.startsWith("java.")) c.getName
+    else c.getSimpleName
+
   def canonical(e: AgnosticEncoder[_]): String = e match {
     case p: ProductEncoder[_] =>
-      "Product[" + p.clsTag.runtimeClass.getSimpleName + "](" +
-        p.fields
-          .map(f => f.name + ":" + canonical(f.enc) + (if (f.nullable) "?" else "!"))
-          .mkString(",") + ")"
+      "Product[" + cname(p.clsTag.runtimeClass) + "](" +
+        p.fields.map(field).mkString(",") + ")" + (if (p.outerPointerGetter.isDefined) "^outer" else "")
     case o: OptionEncoder[_]       => "Option[" + canonical(o.elementEncoder) + "]"
     case a: ArrayEncoder[_]        => "Array[" + canonical(a.element) + ",cn=" + a.containsNull + "]"
     case i: IterableEncoder[_, _]  =>
-      "Iterable[" + i.clsTag.runtimeClass.getSimpleName + "," + canonical(i.element) +
-        ",cn=" + i.containsNull + "]"
+      "Iterable[" + cname(i.clsTag.runtimeClass) + "," + canonical(i.element) +
+        ",cn=" + i.containsNull + ",len=" + i.lenientSerialization + "]"
     case m: MapEncoder[_, _, _] =>
-      "Map[" + canonical(m.keyEncoder) + "," + canonical(m.valueEncoder) +
-        ",vcn=" + m.valueContainsNull + "]"
+      "Map[" + cname(m.clsTag.runtimeClass) + "," + canonical(m.keyEncoder) + "," +
+        canonical(m.valueEncoder) + ",vcn=" + m.valueContainsNull + "]"
     // Parametric leaves: capture precision/scale and lenientSerialization so the dump is rigorous.
     case d: ScalaDecimalEncoder => "ScalaDecimal(" + d.dt.precision + "," + d.dt.scale + ")"
     case d: JavaDecimalEncoder =>
@@ -98,16 +137,76 @@ object AgnosticParityFixtures {
     case e: InstantEncoder      => "Instant(len=" + e.lenientSerialization + ")"
     case c: CharEncoder         => "Char(" + c.length + ")"
     case v: VarcharEncoder      => "Varchar(" + v.length + ")"
+    case j: JavaEnumEncoder[_]  => "JavaEnum[" + cname(j.clsTag.runtimeClass) + "]"
+    case s: ScalaEnumEncoder[_, _] =>
+      "ScalaEnum[" + cname(s.parent) + "," + cname(s.clsTag.runtimeClass) + "]"
+    case t: TransformingEncoder[_, _] =>
+      "Transforming[" + cname(t.clsTag.runtimeClass) + "," + canonical(t.transformed) + "]"
+    case u: UDTEncoder[_]       => "UDT[" + u.udt.getClass.getSimpleName + "]"
     case leaf                   => leaf.getClass.getSimpleName.stripSuffix("$")
   }
 
-  private def write(dir: File, name: String, dump: String): Unit = {
+  private def field(f: EncoderField): String =
+    f.name + ":" + canonical(f.enc) + (if (f.nullable) "?" else "!") +
+      (if (f.metadata != Metadata.empty) "{" + f.metadata.json + "}" else "") +
+      f.readMethod.fold("")(m => "<r=" + m + ">") + f.writeMethod.fold("")(m => "<w=" + m + ">")
+
+  /** Byte-level oracle: the `UnsafeRow` bytes Spark's reflective encoder writes for one fixed value
+    * per corpus type. The Scala 3 side (`RowBytesParitySpec`) serializes the *same* values through
+    * `ExpressionEncoder(<derived AgnosticEncoder>)` and asserts identical bytes. Values avoid
+    * time-zone dependence (the `Timestamp` is built from epoch millis). Kept in sync with
+    * `RowBytesParitySpec.values`.
+    */
+  private def rowHex[T: TypeTag](v: T): String = {
+    val row = ExpressionEncoder[T]().createSerializer()(v).asInstanceOf[UnsafeRow]
+    row.getBytes.map(b => f"$b%02x").mkString
+  }
+
+  private def writeRows(dir: File): Unit = {
+    val a = Address("Main", 1)
+    def w(name: String, hex: String): Unit = write(dir, name, hex, "row")
+    w("Person", rowHex(Person(7, "alice", active = true, score = 1.5)))
+    w("Primitives", rowHex(Primitives(true, 1, 2, 3, 4L, 5.0f, 6.0)))
+    w("Boxed", rowHex(Boxed(java.lang.Boolean.TRUE, java.lang.Byte.valueOf(1.toByte),
+      java.lang.Short.valueOf(2.toShort), java.lang.Integer.valueOf(3), java.lang.Long.valueOf(4L),
+      java.lang.Float.valueOf(5.0f), java.lang.Double.valueOf(6.0))))
+    w("BoxedNull", rowHex(Boxed(null, null, null, null, null, null, null)))
+    w("Scalars", rowHex(Scalars("s", Array[Byte](1, 2), BigDecimal("1.5"),
+      new java.math.BigDecimal("2.5"), BigInt(7), java.math.BigInteger.valueOf(8))))
+    w("Temporal", rowHex(Temporal(java.time.LocalDate.of(2026, 1, 2),
+      java.sql.Date.valueOf("2026-01-02"), java.time.Instant.parse("2026-01-02T03:04:05Z"),
+      new java.sql.Timestamp(1767323045123L), java.time.LocalDateTime.of(2026, 1, 2, 3, 4, 5),
+      java.time.Duration.ofSeconds(90), java.time.Period.of(1, 2, 0))))
+    w("Opts", rowHex(Opts(Some(1), Some("y"), Some(java.time.LocalDate.of(2026, 5, 31)))))
+    w("OptsNone", rowHex(Opts(None, None, None)))
+    w("Colls", rowHex(Colls(Seq(1, 2), List("a", "b"), Vector(3L), Set(4, 5), Array(6.0, 7.0))))
+    w("Maps", rowHex(Maps(Map("a" -> 1, "b" -> 2), Map(1 -> "x"))))
+    w("Nested", rowHex(Nested(1, Address("Main St", 90210))))
+    w("Wrapped", rowHex(Wrapped(1, Seq(Some(1), None, Some(3)))))
+    w("Deep", rowHex(Deep(9, Seq(Address("A", 1), Address("B", 2)), Map("home" -> Address("C", 3)),
+      Some(Address("D", 4)))))
+    w("Tuple3", rowHex((1, "x", 2.5)))
+    w("HasTuple", rowHex(HasTuple(3, ("k", 5), (7L, true, 2.5))))
+    w("HasTupleCC", rowHex(HasTupleCC(3, ("k", Address("Elm", 11)))))
+    w("MoreColls", rowHex(MoreColls(IndexedSeq(1, 2), scala.collection.mutable.ArrayBuffer("a"),
+      scala.collection.Seq(3), scala.collection.immutable.ListSet(4, 5), Array("x", null), Array(a))))
+    w("SparkLeaves", rowHex(SparkLeaves(org.apache.spark.sql.types.Decimal(BigDecimal("12.5")),
+      new org.apache.spark.unsafe.types.CalendarInterval(1, 2, 3L))))
+    w("BoxInt", rowHex(Box(1, Seq(2, 3))))
+    w("JavaEnums", rowHex(JavaEnums(java.time.DayOfWeek.FRIDAY, java.util.concurrent.TimeUnit.SECONDS)))
+    w("ScalaEnum", rowHex(ScalaEnum(Level.High)))
+    w("ValueClass", rowHex(ValueClass(1, Meters(2.5))))
+    w("NestedColls", rowHex(NestedColls(Seq(Seq(1, 2), Seq()), Some(None), Map("k" -> Seq(a)),
+      Some(Seq(a)))))
+  }
+
+  private def write(dir: File, name: String, dump: String, ext: String = "agnostic"): Unit = {
     dir.mkdirs()
-    val f = new File(dir, s"$name.agnostic")
+    val f = new File(dir, s"$name.$ext")
     val w = new PrintWriter(f)
     try w.write(dump)
     finally w.close()
-    println(s"Wrote ${f.getPath}: $dump")
+    println(s"Wrote ${f.getPath}: ${dump.take(160)}")
   }
 
   def main(args: Array[String]): Unit = {
@@ -128,6 +227,14 @@ object AgnosticParityFixtures {
     write(outDir, "Tuple3", canonical(ExpressionEncoder[(Int, String, Double)]().encoder))
     write(outDir, "HasTuple", canonical(ExpressionEncoder[HasTuple]().encoder))
     write(outDir, "HasTupleCC", canonical(ExpressionEncoder[HasTupleCC]().encoder))
+    write(outDir, "MoreColls", canonical(ExpressionEncoder[MoreColls]().encoder))
+    write(outDir, "SparkLeaves", canonical(ExpressionEncoder[SparkLeaves]().encoder))
+    write(outDir, "BoxInt", canonical(ExpressionEncoder[Box[Int]]().encoder))
+    write(outDir, "JavaEnums", canonical(ExpressionEncoder[JavaEnums]().encoder))
+    write(outDir, "ScalaEnum", canonical(ExpressionEncoder[ScalaEnum]().encoder))
+    write(outDir, "ValueClass", canonical(ExpressionEncoder[ValueClass]().encoder))
+    write(outDir, "NestedColls", canonical(ExpressionEncoder[NestedColls]().encoder))
+    writeRows(new File(outDir, "rows"))
     println("Done.")
   }
 }

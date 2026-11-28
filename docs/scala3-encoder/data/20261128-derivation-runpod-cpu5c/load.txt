@@ -1,0 +1,9 @@
+22:58:10 start host-loadavg=10.79 22.53 28.59
+22:59:40 warmup host-loadavg=16.89 21.11 27.50
+23:02:52 sbt-dropins-t1 host-loadavg=8.65 15.25 24.03
+23:06:04 sbt-dropins-t8 host-loadavg=15.43 16.63 23.01
+23:06:49 sbt-alloc host-loadavg=12.93 15.72 22.39
+23:07:57 sbt-spark-t1 host-loadavg=10.36 14.52 21.53
+23:09:08 sbt-spark-t8 host-loadavg=11.02 13.82 20.77
+23:09:26 sbt-alloc-spark host-loadavg=11.81 13.85 20.64
+23:11:31 compile host-loadavg=13.50 13.85 19.79

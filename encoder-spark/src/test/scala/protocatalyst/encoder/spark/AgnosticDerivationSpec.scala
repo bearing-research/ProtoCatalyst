@@ -9,6 +9,7 @@ import org.apache.spark.sql.catalyst.encoders.{AgnosticEncoder, ExpressionEncode
 import org.apache.spark.sql.catalyst.encoders.AgnosticEncoders.*
 
 import protocatalyst.encoder.spark.AgnosticDerivation.{deriveAgnosticEncoder, given}
+import protocatalyst.encoder.spark.ParityCanonical.canonical
 
 /** The §11b "single macro" prototype: `AgnosticDerivation.deriveAgnosticEncoder[T]` derives Spark's
   * `AgnosticEncoder` directly from a `Mirror`, with no `ProtoType`/bridge intermediate.
@@ -22,36 +23,8 @@ import protocatalyst.encoder.spark.AgnosticDerivation.{deriveAgnosticEncoder, gi
   */
 class AgnosticDerivationSpec extends FunSuite:
 
-  // Canonical, class-name-normalized structural dump — identical to AgnosticEncoderBridgeSpec's, so
-  // the two derivations are compared on exactly the same yardstick (and against the same goldens).
-  private def canonical(e: AgnosticEncoder[?]): String = e match
-    case p: ProductEncoder[?] =>
-      "Product[" + p.clsTag.runtimeClass.getSimpleName + "](" +
-        p.fields
-          .map(f => f.name + ":" + canonical(f.enc) + (if f.nullable then "?" else "!"))
-          .mkString(",") + ")"
-    case o: OptionEncoder[?]      => "Option[" + canonical(o.elementEncoder) + "]"
-    case a: ArrayEncoder[?]       => "Array[" + canonical(a.element) + ",cn=" + a.containsNull + "]"
-    case i: IterableEncoder[?, ?] =>
-      "Iterable[" + i.clsTag.runtimeClass.getSimpleName + "," + canonical(i.element) +
-        ",cn=" + i.containsNull + "]"
-    case m: MapEncoder[?, ?, ?] =>
-      "Map[" + canonical(m.keyEncoder) + "," + canonical(m.valueEncoder) +
-        ",vcn=" + m.valueContainsNull + "]"
-    case d: ScalaDecimalEncoder => s"ScalaDecimal(${d.dt.precision},${d.dt.scale})"
-    case d: JavaDecimalEncoder  =>
-      s"JavaDecimal(${d.dt.precision},${d.dt.scale},len=${d.lenientSerialization})"
-    case d: SparkDecimalEncoder => s"SparkDecimal(${d.dt.precision},${d.dt.scale})"
-    case e: DateEncoder         => s"Date(len=${e.lenientSerialization})"
-    case e: LocalDateEncoder    => s"LocalDate(len=${e.lenientSerialization})"
-    case e: TimestampEncoder    => s"Timestamp(len=${e.lenientSerialization})"
-    case e: InstantEncoder      => s"Instant(len=${e.lenientSerialization})"
-    case c: CharEncoder         => s"Char(${c.length})"
-    case v: VarcharEncoder      => s"Varchar(${v.length})"
-    case t: TransformingEncoder[?, ?] =>
-      s"Transforming[${t.clsTag.runtimeClass.getSimpleName},${canonical(t.transformed)}]"
-    case leaf => leaf.getClass.getSimpleName.stripSuffix("$")
 
+  // The shared canonical dump (`ParityCanonical`, the same yardstick as the 2.13 generator).
   private def loadGolden(name: String): String =
     val path = Paths.get("encoder-spark/src/test/resources/agnostic-parity", s"$name.agnostic")
     if !Files.exists(path) then
@@ -102,16 +75,16 @@ class AgnosticDerivationSpec extends FunSuite:
 
   // Leaf types resolve through the `given`s (no Mirror), exactly as they would as a field encoder.
   test("UUID → String-backed TransformingEncoder"):
-    assertEquals(canonical(summon[AgnosticEncoder[java.util.UUID]]), "Transforming[UUID,StringEncoder]")
+    assertEquals(canonical(summon[AgnosticEncoder[java.util.UUID]]), "Transforming[java.util.UUID,StringEncoder]")
   test("OffsetDateTime → String-backed TransformingEncoder"):
     assertEquals(
       canonical(summon[AgnosticEncoder[java.time.OffsetDateTime]]),
-      "Transforming[OffsetDateTime,StringEncoder]"
+      "Transforming[java.time.OffsetDateTime,StringEncoder]"
     )
   test("ZonedDateTime → String-backed TransformingEncoder"):
     assertEquals(
       canonical(summon[AgnosticEncoder[java.time.ZonedDateTime]]),
-      "Transforming[ZonedDateTime,StringEncoder]"
+      "Transforming[java.time.ZonedDateTime,StringEncoder]"
     )
 
   // The upstream-only improvement over the runtime bridge: a data-carrying ADT is rejected at

@@ -1,1 +1,1 @@
-Product[Wrapped](id:PrimitiveIntEncoder!,nums:Iterable[Seq,Option[PrimitiveIntEncoder],cn=true]?)
+Product[Wrapped](id:PrimitiveIntEncoder!,nums:Iterable[scala.collection.immutable.Seq,Option[PrimitiveIntEncoder],cn=true,len=false]?)
