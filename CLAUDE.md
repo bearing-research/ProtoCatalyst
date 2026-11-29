@@ -196,9 +196,11 @@ fixes, nothing applied) ran a Scala 3 driver end to end. Both drop-in forms matc
 for byte (134/134), and passed typed workloads: groupByKey, joinWith, parquet. Both files also
 compile on master with only the package renamed. 4.3.0's reflective `encoderFor` and master's agree
 on the whole corpus (4.1.2 differed only in `LocalTimeEncoder`, now `LocalTimeEncoder(6)`), so both
-drop-ins name `DEFAULT_LOCAL_TIME_ENCODER` directly. The derivation benchmarks in REPORT §9/§11c were
-measured on 4.1.2; re-running them on 4.3.0 (`scripts/derivation-bench-pod.sh`, RunPod cpu5c) is
-pending.
+drop-ins name `DEFAULT_LOCAL_TIME_ENCODER` directly. Every cited benchmark (REPORT §9–§10b, §11c)
+was re-run on 4.3.0 on 2026-11-29 in one RunPod cpu5c run (`scripts/encoder-bench-pod.sh`, ~45 min,
+artifacts in `docs/scala3-encoder/data/20261129-encoder-bench-runpod-cpu5c-spark430/`). The host was
+busy (load 80–147), so the compile-time figures are 10–40% below the quiet 2026-11-28 run; Spark's
+baseline did not move. The §10 per-row TPC-H suites were not re-run.
 The probe compiles the real files plus the shared test corpus (`ParityCorpus.scala`,
 `ParitySamples.scala`): keep those two free of munit and of non-drop-in `protocatalyst.*` code.
 

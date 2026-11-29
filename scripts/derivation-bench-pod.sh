@@ -11,6 +11,9 @@
 set -u
 export JAVA_HOME=${JAVA_HOME:-/opt/java/openjdk} JAVA_HOME_21=${JAVA_HOME_21:-${JAVA_HOME:-/opt/java/openjdk}}
 cd "${1:-/root/pc}"
+# .sbtopts pins the macOS Homebrew JDK. Where that path does not exist, point sbt at $JAVA_HOME.
+jh=$(awk 'p{print;exit} /^-java-home/{p=1}' .sbtopts 2>/dev/null)
+if [ -n "$jh" ] && [ ! -x "$jh/bin/java" ]; then sed -i "s|^$jh\$|$JAVA_HOME|" .sbtopts; fi
 OUT=${2:-/root/out}
 mkdir -p $OUT
 ld() { echo "$(date -u +%T) $1 host-loadavg=$(cut -d' ' -f1-3 /proc/loadavg)" >> $OUT/load.txt; }

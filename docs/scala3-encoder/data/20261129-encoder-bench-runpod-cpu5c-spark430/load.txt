@@ -1,0 +1,24 @@
+05:53:53 start host-loadavg=121.94 101.45 69.18
+05:55:38 warmup host-loadavg=127.33 107.18 74.55
+05:58:52 sbt-dropins-t1 host-loadavg=116.21 114.44 83.81
+06:02:06 sbt-dropins-t8 host-loadavg=87.85 101.17 84.44
+06:02:50 sbt-alloc host-loadavg=98.94 102.23 85.59
+06:03:58 sbt-spark-t1 host-loadavg=107.23 103.56 87.15
+06:05:08 sbt-spark-t8 host-loadavg=110.91 105.59 89.06
+06:05:26 sbt-alloc-spark host-loadavg=113.72 106.62 89.76
+06:08:02 compile host-loadavg=130.11 115.66 95.72
+BENCH_DONE
+06:09:40 sbt-orig-spark-t1 host-loadavg=139.57 121.24 99.64
+06:11:20 sbt-orig-bridge-t1 host-loadavg=133.30 124.17 102.89
+06:12:59 sbt-orig-spark-t2 host-loadavg=135.43 127.02 105.96
+06:14:38 sbt-orig-bridge-t2 host-loadavg=118.17 125.70 107.78
+06:16:17 sbt-orig-spark-t4 host-loadavg=100.86 118.44 107.06
+06:17:57 sbt-orig-bridge-t4 host-loadavg=98.23 111.66 105.73
+06:19:39 sbt-orig-spark-t8 host-loadavg=136.31 119.68 109.11
+06:21:18 sbt-orig-bridge-t8 host-loadavg=142.78 127.60 113.09
+06:22:06 multitenant-spark host-loadavg=142.73 129.70 114.55
+06:22:55 multitenant-ours host-loadavg=143.46 131.67 115.93
+06:23:33 coldstart host-loadavg=146.89 134.19 117.45
+06:24:00 tpch-data host-loadavg=145.68 134.95 118.15
+06:32:45 query-bench host-loadavg=79.20 115.18 119.04
+ALL_DONE

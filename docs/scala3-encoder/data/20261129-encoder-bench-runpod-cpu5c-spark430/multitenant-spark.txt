@@ -1,0 +1,9 @@
+# Multi-tenant derivation — reflective (ScalaReflection.encoderFor, global lock)
+# cores=16  warmup=2000ms  measure=5000ms  types=8
+sessions    thrpt(op/s)    p50(us)    p99(us)    max(us)
+       1           5243      171.4      391.3    20155.9
+       2           5806      320.4      679.9    29730.3
+       4           4189      769.6     3410.6    34751.6
+       8           3156     1750.9    12701.6    57831.4
+      16           1480     9381.4    35320.1   102399.3
+      32           1435    19378.5    77236.8   142605.7

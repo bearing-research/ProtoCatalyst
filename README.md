@@ -116,16 +116,15 @@ The end-user `Dataset` usage surface (`spark.createDataset`, `ds.map`, `as[T]`) 
 
 ## Results (encoder derivation)
 
-Measured against Spark 4.1.2, before the build moved to 4.3.0 (re-run pending); methodology and
-caveats in
-[REPORT.md](docs/scala3-encoder/REPORT.md) §9–§10:
+Measured against Spark 4.3.0 on 8 dedicated EPYC 9575F cores (RunPod `cpu5c`, 2026-11-29);
+methodology and caveats in [REPORT.md](docs/scala3-encoder/REPORT.md) §9–§10b:
 
-- The drop-in derives an encoder **~4,000× faster** single-threaded than Spark's reflective
-  `ScalaReflection.encoderFor` (8 dedicated EPYC cores; ~389× for the repo's two-layer bridge path on
-  an M1, which the original §9 table measures), and removes the reflective part of the per-JVM cold start that
-  short-lived drivers pay every run: the first encoder in a fresh JVM costs **~0.4 s less** (~1.0 s
-  reflective vs ~0.6 s compile-time, §10b). The reflective derivation also runs under a global lock
-  in Spark (§4/§9).
+- The drop-in derives an encoder **~3,600× faster** single-threaded than Spark's reflective
+  `ScalaReflection.encoderFor` (~4,800× for the `scala.quoted` form, ~270× for the repo's two-layer
+  bridge path, which the original §9 table measures). It removes the reflective part of the per-JVM
+  cold start that short-lived drivers pay every run: the first encoder in a fresh JVM costs
+  **~0.5 s less** (~1.2 s reflective vs ~0.7 s compile-time, §10b). The reflective derivation also
+  runs under a global lock in Spark (§4/§9).
 - Separately, byte-identical per-row serializers: `UnsafeRowSerializer` ~1.16× faster (geomean of 12
   microbenchmarks); the Arrow serializer ~8% faster with ~43% less per-row allocation (§10).
 

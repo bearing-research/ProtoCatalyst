@@ -1,0 +1,9 @@
+# Multi-tenant derivation — compile-time (bridge, lock-free)
+# cores=16  warmup=2000ms  measure=5000ms  types=8
+sessions    thrpt(op/s)    p50(us)    p99(us)    max(us)
+       1          40952       22.4       58.9     7718.8
+       2          77385       23.5       62.3     2929.0
+       4         139822       25.1       74.6     5264.2
+       8         219940       29.6      100.9     6099.4
+      16         262450       42.6      140.5    15176.9
+      32         252247       44.7     3125.9    48390.9

@@ -4,7 +4,7 @@ Apache Spark 4.x publishes only Scala 2.13 artifacts. The typed-`Dataset[T]` API
 encoder through `ScalaReflection.encoderFor[T: TypeTag]`, which is built on Scala 2's runtime
 reflection (`scala.reflect.runtime.universe`); `TypeTag` and that reflection API have no Scala 3
 equivalent. The derivation also carries runtime cost: a per-JVM reflective initialization on first
-use (the first reflective encoder in a fresh JVM costs ~0.4 s more than a compile-time one; §10b) and
+use (the first reflective encoder in a fresh JVM costs ~0.5 s more than a compile-time one; §10b) and
 a global lock taken on every subtype check during derivation.
 
 This report describes replacing the reflective derivation with compile-time Scala 3 `Mirror`
@@ -15,13 +15,14 @@ is reused unchanged. The properties of the replacement, with section references:
   `ScalaReflection.encoderFor` produces — same node tree, field names, nullability, decimal
   precision/scale, and flags, with class names compared by normalized simple name — across the common
   type surface.
-- **Derivation cost (§9).** The single-file drop-in derives an encoder ~4,000× faster
+- **Derivation cost (§9).** The single-file drop-in derives an encoder ~3,600× faster
   single-threaded than Spark's `encoderFor` in the microbenchmark (`Lineitem`, 8 dedicated EPYC
-  cores; ~6,000× for the `scala.quoted` form of §11c, ~300–390× for the repo's own two-layer bridge
-  path, which the original §9 table measures). It also avoids the reflective part of the per-JVM cold start that short-lived drivers
-  (serverless, Glue, CI) pay per run: the first encoder in a fresh JVM takes ~1.0 s reflectively and
-  ~0.6 s compile-time, so ~0.4 s per JVM is saved (§10b). It also removes the global derivation
-  lock (§9d), which affects concurrent derivation in a single JVM.
+  cores; ~4,800× for the `scala.quoted` form of §11c, ~270× for the repo's own two-layer bridge
+  path, which the original §9 table measures). It also avoids the reflective part of the per-JVM
+  cold start that short-lived drivers (serverless, Glue, CI) pay per run: the first encoder in a
+  fresh JVM takes ~1.2 s reflectively and ~0.7 s compile-time, so ~0.5 s per JVM is saved (§10b).
+  It also removes the global derivation lock (§9d), which affects concurrent derivation in a single
+  JVM.
 - **Type coverage (§7).** It encodes simple Scala 3 `enum`s, which Spark's reflection does not, and
   detects and rejects data-carrying `enum`s / sealed-trait ADTs — a case Spark's `AgnosticEncoder`
   model cannot represent — rather than mis-encoding them.
@@ -40,10 +41,15 @@ correctness oracle and benchmark baseline. Companion documents:
 [`INFRASTRUCTURE.md`](INFRASTRUCTURE.md) (cross-version build topology, how to run everything, and the
 measurement-validity rationale behind §9).
 
-**Spark version.** The build and every correctness check run on **Spark 4.3.0**, the latest release,
-and on master (§11c). The benchmark figures in §9–§10b and §11c were measured on **4.1.2**, before
-the build moved; re-running them on 4.3.0 is pending. Only the Spark-side numbers (the reflective
-baseline) depend on that version.
+**Spark version and machine.** The build and every correctness check run on **Spark 4.3.0**, the
+latest release, and on master (§11c). Every benchmark figure in §9–§10b and §11c is from one
+sequential run on 4.3.0 on 2026-11-29, on a RunPod `cpu5c` pod with 8 dedicated AMD EPYC 9575F
+cores (`scripts/encoder-bench-pod.sh`; artifacts in
+[`data/20261129-encoder-bench-runpod-cpu5c-spark430/`](data/20261129-encoder-bench-runpod-cpu5c-spark430/)).
+Earlier drafts cited 4.1.2 figures, partly from an Apple M1; they showed the same orderings and
+orders of magnitude, and are kept in git history. Moving from 4.1.2 to 4.3.0 did not move Spark's
+reflective baseline: `encoderFor[Lineitem]` measured 3,503 ops/s on 4.1.2 and 3,429 on 4.3.0, on the
+same pod type.
 
 > **Scope.** A separate change — replacing Spark's per-row *serializer* codegen with
 > compile-time-specialized `UnsafeRow`/Arrow encoders — is faster on the per-row hot path, but is not
@@ -447,51 +453,63 @@ Two JMH suites, Throughput mode, derive the *same* `AgnosticEncoder[Lineitem]` (
 apples-to-apples "type → encoder description" comparison. `SparkEncoderDerivationBenchmarks` (Scala
 2.13) times `ScalaReflection.encoderFor[Lineitem]`; `EncoderDerivationBenchmarks` (Scala 3) times
 `AgnosticEncoderBridge.toAgnostic(ProtoEncoder.derived[Lineitem])` — **the repo's two-layer bridge
-path, not the drop-in proposed upstream**. The table below is that original measurement (Apple M1);
-the drop-in is measured after it.
+path, not the drop-in proposed upstream**. The table below is that original pair, at the classes'
+publication defaults (`-f3 -wi5 -i10`); the drop-in is measured after it.
 
 | Threads | Spark `encoderFor` (ops/s) | Bridge path (ops/s) | Speedup |
 |---:|---:|---:|---:|
-| 1 | 2,304 ± 9 | 896,924 ± 7k | **~389×** |
-| 8 | 1,660 ± 26 | 3,926,237 ± 125k | ~2,365× |
+| 1 | 3,405 ± 66 | 938,105 ± 29k | **~276×** |
+| 8 | 953 ± 255 | 5,641,341 ± 263k | ~5,900× |
 
-Single-threaded, the bridge path is ~400× faster: no reflection walk, only object construction
-plus the bridge's runtime lowering.
+Single-threaded, the bridge path is ~280× faster: no reflection walk, only object construction
+plus the bridge's runtime lowering. (On an Apple M1 with Spark 4.1.2 the same pair measured
+~389× at 1 thread and ~2,365× at 8.)
 
 **The drop-in itself** skips that lowering and is roughly another 13× faster.
 `DerivationApproachBenchmarks` measures it beside the bridge, against the same Spark baseline in
-the same session, on a RunPod `cpu5c` pod with 8 dedicated AMD EPYC 9575F cores (JMH `-f 3 -wi 5
--i 5`; artifacts in [`data/20261128-derivation-runpod-cpu5c/`](data/20261128-derivation-runpod-cpu5c/);
-full tables in [`DERIVATION_COMPARISON.md`](DERIVATION_COMPARISON.md) §3):
+the same session (JMH `-f 3 -wi 5 -i 5`; full tables in
+[`DERIVATION_COMPARISON.md`](DERIVATION_COMPARISON.md) §3):
 
 | `Lineitem`, ops/s | 1 thread | vs Spark | 8 threads | vs Spark |
 |---|---:|---:|---:|---:|
-| Spark `encoderFor` | 3,503 ± 103 | 1× | 821 ± 82 | 1× |
-| Bridge (`ProtoEncoder` → `toAgnostic`) | 1.08 M | 308× | 6.78 M | 8,260× |
-| **Drop-in (`AgnosticDerivation`, §11b)** | **13.8 M** | **3,950×** | **58.5 M** | **71,000×** |
-| `scala.quoted` form (§11c) | 21.7 M | 6,190× | 60.5 M | 74,000× |
+| Spark `encoderFor` | 3,429 ± 60 | 1× | 821 ± 28 | 1× |
+| Bridge (`ProtoEncoder` → `toAgnostic`) | 0.93 M | 270× | 5.74 M | 7,000× |
+| **Drop-in (`AgnosticDerivation`, §11b)** | **12.4 M** | **3,630×** | **37.5 M** | **45,700×** |
+| `scala.quoted` form (§11c) | 16.6 M | 4,830× | 36.0 M | 43,900× |
 
-Allocation per `Lineitem` encoder: 65,801 B (Spark), 4,544 B (bridge), 1,056 B (both drop-in
+Allocation per `Lineitem` encoder: 63,701 B (Spark), 4,544 B (bridge), 1,056 B (both drop-in
 forms). This holds for every typed-`Dataset` program and assumes no concurrency. (The 8-thread
 row shows a second effect — Spark's throughput falls with more threads while the compile-time path
 scales — which applies only to concurrent derivation; see §9d.)
 
+**Run-to-run variance across hosts.** An earlier run on the same pod type (2026-11-28, Spark 4.1.2,
+host load average 9–17; [`data/20261128-derivation-runpod-cpu5c/`](data/20261128-derivation-runpod-cpu5c/)) measured the two drop-in forms on `Lineitem` 11–31% faster at 1 thread and 56–68% faster
+at 8 threads (Mirror 13.8 M and 58.5 M). On this run the host's load average was 80–147. The
+container's 8 cores were still dedicated, but the shared L3, memory bandwidth and boost clock were
+not. Spark's figures barely moved (3,503 → 3,429 at 1 thread, 821 → 821 at 8). The likely reason,
+not separately measured, is that the compile-time forms allocate at ~13 GB/s per thread and so feel
+shared memory bandwidth, while Spark's derivation is bound by its reflective walk and lock. Read the
+ratios as order-of-magnitude, which both runs agree on, rather than to two significant figures.
+
 **Cold-start.** The first reflective derivation in a fresh JVM forces `scala.reflect.runtime.universe`
 to build its symbol table, a one-time per-JVM cost on top of the derivation. Measured
-(`ColdStartProbe`, reflective side only, 3 fresh JVMs): the first `ExpressionEncoder[T]()` takes
-~1.05 s, versus a warm steady-state of ~1.4 ms. Not all of that ~1 s is reflection: it also includes
-class loading and constructing the first `ExpressionEncoder`, which the compile-time path pays too.
-Timing the first encoder on both sides in fresh JVMs (§10b) gives ~1.00–1.06 s reflective vs
-~0.61 s compile-time, so the part compile-time derivation avoids (universe init plus the reflective
-walk; the analysis happens at `scalac`) is **~0.4 s per JVM**. This cost applies without concurrency:
-short-lived drivers (serverless Spark, AWS Glue, CI jobs, frequent small batches) restart frequently
-and do not amortize it. For a 30 s job ~0.4 s is ~1.3% overhead per run; for a 5 s job, ~8%.
+(`ColdStartProbe`, reflective side only, 5 fresh JVMs): the first `ExpressionEncoder[T]()` takes
+~1.46 s (1.38–1.51 s), versus a warm steady-state of ~1.2 ms. Not all of that is reflection: it
+also includes class loading and constructing the first `ExpressionEncoder`, which the compile-time
+path pays too. Timing the first encoder on both sides in fresh bare JVMs (§10b) gives ~1.22–1.27 s
+reflective vs ~0.73–0.74 s compile-time, so the part compile-time derivation avoids (universe init
+plus the reflective walk; the analysis happens at `scalac`) is **~0.5 s per JVM**. This cost applies
+without concurrency: short-lived drivers (serverless Spark, AWS Glue, CI jobs, frequent small
+batches) restart frequently and do not amortize it. For a 30 s job ~0.5 s is ~1.7% overhead per run;
+for a 5 s job, ~10%.
 
-**Scope and caveats.** Local Apple-M1, publication time-axis fidelity (`-f3 -wi5 -i10`, 30 iterations;
-cross-architecture sweep pending, §13). These measure *derivation* (building the encoder
-description), not execution; the compile-time side is *not* "zero runtime" — it is lock-free object
-construction, and a user who hoists an encoder into a `val` amortizes either path to once per type.
-The compile-time path is also not free at build: it costs `scalac` time, measured in §9c.
+**Scope and caveats.** One x86 machine (8 dedicated EPYC cores, busy host; see above). The original
+pair is at publication time-axis fidelity (`-f3 -wi5 -i10`, 30 iterations); the earlier M1 run gave
+the same shape on ARM, and a Graviton/Intel sweep is still pending (§13). These measure *derivation*
+(building the encoder description), not execution; the compile-time side is *not* "zero runtime" —
+it is lock-free object construction, and a user who hoists an encoder into a `val` amortizes either
+path to once per type. The compile-time path is also not free at build: it costs `scalac` time,
+measured in §9c.
 
 ## §9b. The derivation path is uncached
 
@@ -540,20 +558,21 @@ hypothetical per-type cache could not help; the only thing shared across threads
 
 | Threads | Spark `encoderFor`, 8 distinct types (ops/s) | Compile-time (ops/s) | Speedup |
 |---:|---:|---:|---:|
-| 1 | 538.0 ± 10 | 208,153 ± 3.5k | **~387×** |
-| 2 | 437.2 ± 10 | 416,343 ± 2.6k | **~952×** |
-| 4 | 403.1 ± 4 | 750,628 ± 28k | **~1,862×** |
-| 8 | **402.3 ± 5** | 907,782 ± 32k | **~2,256×** |
-| scaling 1→8 | **0.75× (slower)** | 4.36× | — |
+| 1 | 801.1 ± 20 | 258,210 ± 2.7k | **~322×** |
+| 2 | 502.5 ± 93 | 510,610 ± 8.2k | **~1,016×** |
+| 4 | 382.3 ± 81 | 752,088 ± 108k | **~1,967×** |
+| 8 | **234.8 ± 69** | 1,515,332 ± 125k | **~6,454×** |
+| scaling 1→8 | **0.29× (slower)** | 5.87× | — |
 
-The trend is consistent: as threads rise 1→2→4→8, Spark's throughput moves 538 → 437 → 403 → 402
-ops/s — it falls and then flatlines below its single-threaded rate, because every worker queues on one
-monitor regardless of type. The compile-time path, doing the identical work, climbs
-208k → 416k → 751k → 908k (4.36× over the 8 cores). This confirms the
+The trend is consistent: as threads rise 1→2→4→8, Spark's throughput moves 801 → 503 → 382 → 235
+ops/s — it falls at every step, to under a third of its single-threaded rate, because every worker
+queues on one monitor regardless of type. The compile-time path, doing the identical work, climbs
+258k → 511k → 752k → 1.52M (5.87× over the 8 cores). This confirms the
 degradation is the **lock**, not per-type cost — but it only manifests when a single JVM derives on
 many threads, which (per above) is a specific application shape, not a universal one. §9d measures
-that shape through the public API and adds the tail-latency view. (`-f3 -wi5 -i10`; the monotone
-degradation is well outside the ±CIs.)
+that shape through the public API and adds the tail-latency view. (`-f3 -wi5 -i10`; the 1→8
+degradation is far outside the ±CIs, while the 2→4 and 4→8 steps are each about one CI wide. On the
+M1 with 4.1.2, Spark fell 538 → 402 and flattened from 4 threads, at 0.75×.)
 
 ## §9c. Measurement validity
 
@@ -568,7 +587,8 @@ worth stating why the comparison is sound and what the harness does and does not
   throughput, not wall-clock that includes launcher latency.
 
 - **The cold-start exclusion is conservative *against* us.** Spark's first-derivation cold start
-  (~1 s in a fresh JVM, of which ~0.4 s is reflective cost the compile-time path avoids; §9, §10b)
+  (~1.2–1.5 s in a fresh JVM, of which ~0.5 s is reflective cost the compile-time path avoids; §9,
+  §10b)
   happens during warmup, so it does not appear in the reported Spark per-op figure. Real workloads
   pay it; the compile-time path pays only the non-reflective part. The reported ratios therefore
   understate the
@@ -587,27 +607,28 @@ worth stating why the comparison is sound and what the harness does and does not
   *is* the thesis ("move the analysis to compile time"). The cost does not vanish — it shifts to
   compilation. We measured it: against an identical no-derivation baseline (so JVM/`scalac` fixed
   cost cancels), deriving *k* 12-field case classes adds **~1.0 s fixed + ~20 ms per type** of
-  `scalac` time (least-squares slope over *k* ∈ {16, 32, 64, 128}, min-of-5, this M1). That figure
-  is the bridge path. The §11c compile harness (`scripts/compile-bench/run.sh`, 8 dedicated EPYC
-  9575F cores) puts the drop-in at **~9 ms per type warm / ~32 ms cold**, the `scala.quoted` form at
-  **~4.4 ms / ~21 ms**, and the bridge at ~8 ms / ~29 ms
-  ([`DERIVATION_COMPARISON.md`](DERIVATION_COMPARISON.md) §3b). Against one Spark runtime
-  derivation on that machine (~0.29 ms), the comparison below is unchanged in kind.
+  `scalac` time (least-squares slope over *k* ∈ {16, 32, 64, 128}, min-of-5, on the Apple M1).
+  That figure is the bridge path. The §11c compile harness (`scripts/compile-bench/run.sh`, 8
+  dedicated EPYC 9575F cores) puts the drop-in at **~10 ms per type warm / ~42 ms cold**, the
+  `scala.quoted` form at **~5.3 ms / ~25 ms**, and the bridge at ~10 ms / ~39 ms
+  ([`DERIVATION_COMPARISON.md`](DERIVATION_COMPARISON.md) §3b).
 
-  The honest reading: ~20 ms of *compile* time per type is **larger than a single Spark runtime
-  derivation** (~0.43 ms at 1 thread). If an encoder is derived exactly once per JVM, the
+  The honest reading: 5–20 ms of *compile* time per type is **larger than a single Spark runtime
+  derivation** (~0.3 ms at 1 thread on the pod). If an encoder is derived exactly once per JVM, the
   compile-time path is roughly even-to-slightly-worse on pure derivation time. It is favorable on the
   realistic paths, which do not derive once: the typed-API surface re-derives *per call, uncached*
-  (§9b), so the compile cost is paid once against many runtime derivations; the ~0.4 s reflective
+  (§9b), so the compile cost is paid once against many runtime derivations; the ~0.5 s reflective
   part of the per-JVM cold start (§9, §10b) is removed, which exceeds the build delta for
   short-lived drivers; and Scala 3 is
   supported at all. The `scalac` delta is the cost side of the tradeoff; TASTy/bytecode-size impact is not
   yet measured.
 
-- **Fidelity caveat (unchanged from §9).** The numbers here are local Apple-M1 at `-f3 -wi5 -i10`
-  (3 forks × 10 measured iterations = 30 data points, inter-JVM variance captured per JMH's ≥3-fork
-  guidance; tight CIs, see the tables). The remaining gap to publication is the **cross-architecture
-  sweep** (Graviton/Intel/AMD) noted in §13 — to confirm the ratios are not an Apple-silicon artifact.
+- **Fidelity caveat (as in §9).** The original pair runs at `-f3 -wi5 -i10` (3 forks × 10 measured
+  iterations = 30 data points, inter-JVM variance captured per JMH's ≥3-fork guidance), the drop-in
+  comparison at `-f3 -wi5 -i5`. Two architectures agree on the shape: x86 (the EPYC pod, cited) and
+  ARM (the earlier Apple M1 run). The remaining gap is a sweep across more machines
+  (Graviton/Intel, §13) and a run on a quiet host, since host load moved the compile-time figures
+  by up to ~60% (§9).
 
 ## §9d. Concurrent typed-plan construction
 
@@ -624,30 +645,34 @@ A small load generator (`MultiTenantDerivation`) runs `S` threads, each deriving
 `ExpressionEncoder[T]` via the **real public API** — Spark's `ExpressionEncoder[T: TypeTag]()`
 (→ `encoderFor` → the lock) versus our `ExpressionEncoder(toAgnostic(derived[T]))` — cycling the 8
 TPC-H types. After a 2 s warmup we measure throughput and request-latency percentiles over 5 s
-(8-core M1):
+(the same pod: 8 dedicated cores, 16 hardware threads;
+[`multitenant-*.txt`](data/20261129-encoder-bench-runpod-cpu5c-spark430/)):
 
 | Sessions | Spark thrpt (op/s) | Ours thrpt | Spark p50 / p99 (µs) | Ours p50 / p99 (µs) |
 |---:|---:|---:|---:|---:|
-| 1 | 3,612 | 34,823 | 258 / 637 | 26 / 69 |
-| 4 | 3,123 | 134,187 | 1,120 / 3,309 | 27 / 68 |
-| 8 | 3,074 | 144,461 | 2,264 / 7,615 | 31 / 229 |
-| 16 | 2,858 | 129,659 | 4,730 / 18,233 | 34 / 265 |
-| 32 | 2,825 | 136,353 | 9,536 / 37,617 | 34 / 543 |
+| 1 | 5,243 | 40,952 | 171 / 391 | 22 / 59 |
+| 2 | 5,806 | 77,385 | 320 / 680 | 24 / 62 |
+| 4 | 4,189 | 139,822 | 770 / 3,411 | 25 / 75 |
+| 8 | 3,156 | 219,940 | 1,751 / 12,702 | 30 / 101 |
+| 16 | 1,480 | 262,450 | 9,381 / 35,320 | 43 / 141 |
+| 32 | 1,435 | 252,247 | 19,379 / 77,237 | 45 / 3,126 |
 
-Two effects appear. Throughput does not scale: it stays near ~3k/s and declines slightly
-(3,612 → 2,825) as sessions grow, because the global lock serializes every derivation, so adding
-sessions or cores does not help. Latency rises with session count: p50 grows roughly linearly
-(258 µs → 9.5 ms, 37×) and p99 from 637 µs to 37.6 ms (59×), since each request waits behind the
-others on one monitor. The compile-time path scales throughput 4.1× to the core count (then plateaus
-on the 8-core box) and keeps p99 sub-millisecond. At 8 sessions that is 47× the aggregate throughput
-and 33× lower p99; at 32 sessions, 69× lower p99.
+Two effects appear. Throughput does not scale: Spark peaks at 2 sessions (5,806/s) and then falls to
+1,435/s at 32, about a quarter of the peak, because the global lock serializes every derivation, so
+adding sessions or cores does not help. Latency rises with session count: p50 grows from 171 µs to
+19.4 ms (113×) and p99 from 391 µs to 77 ms (197×), since each request waits behind the others on
+one monitor. The compile-time path scales throughput 5.4× to 8 sessions and 6.4× to 16 (the
+hardware-thread count), then plateaus, and keeps p99 sub-millisecond through 16 sessions. At 8
+sessions that is 70× the aggregate throughput and 126× lower p99; at 32 sessions, 25× lower p99.
 
 For this application shape, the §4 lock becomes a throughput ceiling and a source of growing tail
 latency; the compile-time path has neither. The shape — concurrent, high-rate, short typed requests
 in one JVM — is a subset of Spark usage rather than the common case, so the single-thread cost and
-cold-start (§9) apply more broadly. (Caveats: 8 physical cores, so *S* = 16/32 mix lock contention
-with CPU oversubscription — the divergence is already clear at *S* ≤ 8; and this is a custom harness,
-not JMH, so it carries no inter-fork CIs, though the effect size exceeds run-to-run variance.)
+cold-start (§9) apply more broadly. (Caveats: 16 hardware threads, so *S* = 32 mixes lock contention
+with CPU oversubscription, which is where our p99 jumps to 3.1 ms; the divergence is already clear at
+*S* ≤ 8. This is a custom harness, not JMH, so it carries no inter-fork CIs, though the effect size
+exceeds run-to-run variance. The earlier M1 run with 4.1.2 showed the same shape: Spark flat near
+~3k/s, ours 4.1× to the core count.)
 
 ## §10. Per-row serializers (separate work)
 
@@ -697,11 +722,15 @@ workloads: `q6` (TPC-H Q6 predicate as a typed lambda over `lineitem` — one ty
 
 | phase | baseline (reflect) | replacement (compile) | |
 |---|---:|---:|---|
-| encoder: 1st type, cold JVM | 1002–1055 | 607–610 | **~1.6–1.7×** |
-| encoder: per additional type | 3.7 | 2.4 | ~1.6× |
-| encoder: 1st after session\* | 345–352 | 374–379 | ~equal |
-| steady-state, per iteration | 931 / 1602 | 883 / 1605 | at parity |
-| **total to first result** | **5921 / 7539** | **5574 / 7279** | **−347 / −260** |
+| encoder: 1st type, cold JVM | 1219–1269 | 732–741 | **~1.6–1.7×** |
+| encoder: per additional type | 4.2 | 2.6 | ~1.6× |
+| encoder: 1st after session\* | 61–64 | 48–53 | ~equal |
+| steady-state, per iteration | 829 / 2194 | 842 / 2271 | at parity |
+| **total to first result** | **7212 / 10208** | **6711 / 10041** | **−501 / −167** |
+
+(Pairs are `q6` / `wide`. Same pod as §9: 8 dedicated EPYC cores, Spark 4.3.0 unpatched on both
+sides. [`query-sf1/`](data/20261129-encoder-bench-runpod-cpu5c-spark430/query-sf1/) holds the raw
+CSV, the per-phase summary and the disclosure.)
 
 \* Spark's one-time init on first encoder use in a live session. Both sides pay it; it is not a
 derivation cost, and reporting it as one would be reading JVM warmup as a result.
@@ -714,15 +743,15 @@ derivation cost, and reporting it as one would be reading JVM warmup as a result
   compiled by two different Scala compilers — a confound inherent to comparing a 2.13 baseline with a
   Scala 3 replacement, not an encoder effect. **This benchmark is a no-regression check, not a
   speedup claim.**
-- **The win is one-off cost, and it is modest in absolute terms.** ~390–460 ms of encoder cost per
-  JVM (the attributable figure across the two workloads: 392 ms of 5921 and 456 ms of 7539), ~6–7% of
-  total-to-first-result for a short-lived driver; the measured total delta is smaller, ~3.5–6%
-  (347 and 260 ms). The harness prints the attributable
+- **The win is one-off cost, and it is modest in absolute terms.** ~490–540 ms of encoder cost per
+  JVM (the attributable figure across the two workloads: 537 ms of 7212 and 488 ms of 10208), ~5–7%
+  of total-to-first-result for a short-lived driver; the measured total delta is 501 and 167 ms
+  (~7% and ~1.6%). The harness prints the attributable
   share explicitly (`attributable to encoder derivation: N ms of the M ms total improvement`) so the
-  headline cannot quietly absorb noise from phases both sides share. In the run above the shared path
-  was itself 196 ms slower on the replacement side — noise larger than the effect — which is exactly
-  why the attributable line exists.
-- **§9's per-derivation ratios (~389× for the bridge, ~4,000× for the drop-in) do not survive into a
+  headline cannot quietly absorb noise from phases both sides share. In the `wide` run the shared
+  path was itself 321 ms slower on the replacement side (mostly the first action, +517 ms) — noise
+  of the same order as the effect — which is exactly why the attributable line exists.
+- **§9's per-derivation ratios (~270× for the bridge, ~3,600× for the drop-in) do not survive into a
   query.** In a real job the per-type cost is
   dominated by `ExpressionEncoder` construction (building serializer/deserializer expression trees),
   which is Spark's own code and identical on both sides. Derivation is the small part. The ratio that
@@ -730,28 +759,30 @@ derivation cost, and reporting it as one would be reading JVM warmup as a result
 
 **The gain is a constant, not a rate.** This is the most important thing to get right about these
 numbers, and the easiest to get wrong. The saving is a fixed cost per JVM (universe init + first-type
-derivation) plus a small per-*type* term (~1.3 ms per additional type). Neither has a rows or bytes
+derivation) plus a small per-*type* term (~1.6 ms per additional type). Neither has a rows or bytes
 term in it. So the absolute saving stays flat as data grows and its share of runtime decays to
 nothing:
 
-| job duration | ~400 ms as a share |
+| job duration | ~500 ms as a share |
 |---|---:|
-| 6 s (the short driver measured above) | ~7% |
-| 30 s | 1.3% |
-| 5 min | 0.13% |
-| 1 h | 0.011% |
-| 10 h | 0.0011% |
+| 7 s (the short driver measured above) | ~7% |
+| 30 s | 1.7% |
+| 5 min | 0.17% |
+| 1 h | 0.014% |
+| 10 h | 0.0014% |
 
 A ten-hour query finishes about **half a second** earlier — unmeasurable against that job's own
 variance, and structurally so: at that scale the time is per-row work in executors, where the derived
 encoder produces byte-identical codegen (§8). There is no per-row term for this change to affect.
 What the saving *does* scale with is **process count and type count**, not data size: 500 CI test
-JVMs each starting a session is ~3–4 minutes of wall clock returned; a job touching 50 case classes
-saves ~65 ms of derivation.
+JVMs each starting a session is ~4 minutes of wall clock returned; a job touching 50 case classes
+saves ~80 ms of derivation.
 
-Concretely, do not scale the steady-state column. Reading the q6 ratio (1.055) as real and applying
-it to a 10 h job would "predict" ~33 minutes saved. The sign is not even consistent across the two
-workloads (q6 1.055, wide 0.998), which is what a compiler confound looks like rather than an effect.
+Concretely, do not scale the steady-state column. Reading the `wide` ratio (baseline/replacement
+0.966) as real and applying it to a 10 h job would "predict" ~21 minutes *lost*. The sign is not even
+stable across machines: here both workloads sit just below 1 (q6 0.985, wide 0.966), while the
+earlier M1 run with 4.1.2 put them at 1.055 and 0.998. That is what a compiler and environment
+confound looks like, rather than an effect.
 
 **Who this actually matters for.** A long-running driver amortizes all of it to zero. The population
 that feels it is short-lived and many-JVM: CI suites spinning a session per test, notebook/REPL
@@ -768,9 +799,10 @@ work loses the credibility it earned.
 
 Reproduce: `./scripts/query-bench.sh 1 5 10` (see [BENCHMARKS.md](BENCHMARKS.md) §2). Raw CSV,
 per-phase summary and a disclosure header land in `results/<timestamp>-query-sf<SF>/`. The run
-cited above is `results/20260823T222239Z-query-sf1/`. Its disclosure records `c31cbee` because it
-ran from a working tree at that commit with the benchmark code and the `SparkSession` patch not yet
-committed; they were committed shortly after as `95bb0e2` and `e1ffeb0`.
+cited above was step 5 of `scripts/encoder-bench-pod.sh` and is committed as
+[`data/20261129-encoder-bench-runpod-cpu5c-spark430/query-sf1/`](data/20261129-encoder-bench-runpod-cpu5c-spark430/query-sf1/).
+Its disclosure says `Git SHA: unknown` because the pod received a `git archive` tarball with no
+`.git`. The source was `24a9c7f`, recorded in the directory's `SOURCE` file.
 
 ---
 
@@ -933,9 +965,10 @@ byte goldens) found gaps in the `Mirror` form. Most were fixed:
   real ser/deser, and reports Spark's own run-time rejections at compile time with the walked type
   path.
 
-Benchmarks on 8 dedicated EPYC 9575F cores (RunPod `cpu5c`; Spark 4.1.2), single-threaded `Lineitem`: Spark 3,503
-ops/s, Mirror 13.8 M (3,950×), quoted 21.7 M (6,190×). The quoted form also compiles in about half
-the Mirror form's `scalac` time per type (~4.4 vs ~9 ms warm), with ~30% less bytecode per call site.
+Benchmarks on 8 dedicated EPYC 9575F cores (RunPod `cpu5c`; Spark 4.3.0), single-threaded
+`Lineitem`: Spark 3,429 ops/s, Mirror 12.4 M (3,630×), quoted 16.6 M (4,830×). The quoted form also
+compiles in about half the Mirror form's `scalac` time per type (~5.3 vs ~10 ms warm), with ~30%
+less bytecode per call site.
 
 **The quoted form is the stronger upstream candidate:** it matches Spark everywhere the corpus
 looks, its failures are Spark's, and it costs less on both axes. Full audit, tables and caveats:
@@ -1025,12 +1058,12 @@ in [`AOT_ROADMAP.md`](AOT_ROADMAP.md).
 
 ## §13. Future work
 
-- **Cross-architecture benchmark sweep** (Graviton/Intel/AMD): the §9 figures are already at
-  publication time-axis fidelity (`-f3 -wi5 -i10`, 30 data points), but on a single Apple-M1. A
-  multi-arch sweep would confirm the ratios are not a silicon artifact; the sweep tooling is in place
-  (`INFRASTRUCTURE.md`). One x86 data point exists: the derivation microbenchmarks were re-run on
-  8 dedicated AMD EPYC 9575F cores (§9, §11c), with the same orderings and a bridge ratio of 308×
-  against the M1's 389×. The TPC-H and real-query suites have not been re-run off the M1.
+- **Cross-architecture benchmark sweep** (Graviton/Intel): every §9–§10b and §11c figure is now
+  from one x86 machine (8 dedicated AMD EPYC 9575F cores, Spark 4.3.0), and an earlier Apple M1
+  run (Spark 4.1.2) gave the same orderings and orders of magnitude (bridge 389× there, 276×
+  here). A wider sweep, on hosts quiet enough to pin the ratios to two significant figures (§9),
+  would confirm they are not a silicon or neighbor artifact. The sweep tooling is in place
+  (`INFRASTRUCTURE.md`). The TPC-H per-row suites (§10) have not been re-run on 4.3.0.
 - **Tail of the type surface**: the faithful Scala subset is now complete through tuple-of-case-class
   (§8), and the bridge adds the beyond-Spark extensions UUID/OffsetDateTime/ZonedDateTime as
   String-backed `TransformingEncoder`s (§7). What remains for the bridge is *out of scope*: Java-bean and Java-enum

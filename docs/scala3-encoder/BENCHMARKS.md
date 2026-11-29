@@ -158,7 +158,7 @@ format, SIGMOD 2022). Minimum contents:
 - Hardware: CPU model + core count + RAM + storage backend (NVMe SSD vs network).
 - JDK: vendor + version + GC algorithm (e.g. `Temurin 21.0.7, G1GC`).
 - Scala version + sbt version + project git SHA.
-- Spark version (currently 4.3.0; the cited derivation runs used 4.1.2) + every non-default `spark.sql.*` config.
+- Spark version (currently 4.3.0, which the cited runs used) + every non-default `spark.sql.*` config.
 - Scale factor + data location (local FS vs S3) + file format (Parquet/text).
 - Number of runs and which statistic is reported.
 - Single-node or cluster + worker count.
