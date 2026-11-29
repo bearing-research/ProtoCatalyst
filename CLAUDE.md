@@ -207,4 +207,4 @@ The probe compiles the real files plus the shared test corpus (`ParityCorpus.sca
 Open directions: rescoped dev@spark pitch leading with the derivation; file the one remaining
 `DEFAULT_COMPANION` diagnostics issue; tech-report polish + related work; later —
 cross-arch EC2 sweep (parked on AWS creds), second backend. There is one stale JIRA ticket (only the
-user has updated it). `sparkCatalyst` does not currently compile (pre-existing, `cteRelations` arity).
+user has updated it). `sparkCatalyst` compiles again on 4.3.0 (the `cteRelations` arity and `Ceil`/`Floor` patterns were fixed with the bump).
