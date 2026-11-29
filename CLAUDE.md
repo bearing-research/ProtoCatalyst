@@ -11,7 +11,7 @@ query compiler (LLVM-for-queries analogy). The **headline initiative** is the *r
 replacement*: replace Spark's runtime reflection-based encoder derivation
 (`ScalaReflection.encoderFor[T: TypeTag]`) with Scala 3 compile-time derivation, to unblock Spark's
 migration to Scala 3 (upstream blocker: scala/scala3#25896 — `scala.reflect.runtime` crashes on
-init under Scala 3.8).
+init under Scala 3.8+, which includes the 3.9 LTS).
 
 - **Primary goal:** push Spark toward Scala 3. Stock Spark is the correctness oracle + benchmark
   baseline only — we do not ship a plugin.
@@ -21,6 +21,10 @@ init under Scala 3.8).
   (2026-10-27), the first release with them. So the ask is now the derivation itself:
   `AgnosticDerivation.scala` is the drop-in file. See
   `docs/scala3-encoder/UPSTREAM_SESSION_BUILDER.md`.
+- **Scala target: the 3.9 LTS** (decided 2026-11-29). That is the Scala 3 a Scala-3 Spark should
+  ship on, and the build runs on it (3.9.0). It has the new 3.8+ standard library, so
+  scala/scala3#25896 applies there. The open SPARK-58200 profile pins 3.3.8, the previous LTS, which
+  still uses the 2.13 standard library. REPORT §11 and MIGRATION's prerequisite carry this.
 
 Key docs (docs are split into `docs/scala3-encoder/`, `docs/compiler/`, `docs/decisions/`):
 - `docs/scala3-encoder/REPORT.md` — the writeup (blocker → replacement → results → migration). The artifact.
@@ -32,7 +36,8 @@ Key docs (docs are split into `docs/scala3-encoder/`, `docs/compiler/`, `docs/de
 
 ## Build & toolchain
 
-- sbt **1.12.1**. `ThisBuild/scalaVersion := 3.8.1`; the 2.13 modules use `scala213` = **2.13.18**
+- sbt **1.12.1**. `ThisBuild/scalaVersion := 3.9.0` (the 3.9 LTS line; bump to each 3.9.x patch,
+  not to 3.10+); the 2.13 modules use `scala213` = **2.13.18**
   (Spark's own). Versions are `val`s at the top of `build.sbt`: `sparkVersion`, `scala213`,
   `arrowVersion`, `semanticdb213`.
 - **JDK 21 is required** and is wired via `.sbtopts` (`-java-home /opt/homebrew/opt/openjdk@21`).
@@ -48,7 +53,7 @@ Key docs (docs are split into `docs/scala3-encoder/`, `docs/compiler/`, `docs/de
 The baseline (`encoderFor[T: TypeTag]`) only exists on 2.13; the replacement only on 3. Both live in
 one build:
 
-- **Scala 3 (3.8.1):** `core`, `encoder`, `arrow`, `query`, `sql-parser`, `executor`, `ml-*`,
+- **Scala 3 (3.9.0):** `core`, `encoder`, `arrow`, `query`, `sql-parser`, `executor`, `ml-*`,
   `benchmarks`, `encoderSpark` (which consumes Spark's 2.13 jars via `CrossVersion.for3Use2_13`).
 - **Scala 2.13.18:** `benchmarkSpark` (Spark baseline + parity-golden generator), `sparkCatalyst`,
   `sparkReflectionPatch` (the `findConstructor`-patched `ScalaReflection`).
@@ -200,7 +205,8 @@ drop-ins name `DEFAULT_LOCAL_TIME_ENCODER` directly. Every cited benchmark (REPO
 was re-run on 4.3.0 on 2026-11-29 in one RunPod cpu5c run (`scripts/encoder-bench-pod.sh`, ~45 min,
 artifacts in `docs/scala3-encoder/data/20261129-encoder-bench-runpod-cpu5c-spark430/`). The host was
 busy (load 80–147), so the compile-time figures are 10–40% below the quiet 2026-11-28 run; Spark's
-baseline did not move. The §10 per-row TPC-H suites were not re-run.
+baseline did not move. The §10 per-row TPC-H suites were not re-run. Those runs used Scala 3.8.1;
+the build moved to 3.9.0 on 2026-11-29 (full suite green; benchmarks not re-run on 3.9).
 The probe compiles the real files plus the shared test corpus (`ParityCorpus.scala`,
 `ParitySamples.scala`): keep those two free of munit and of non-drop-in `protocatalyst.*` code.
 

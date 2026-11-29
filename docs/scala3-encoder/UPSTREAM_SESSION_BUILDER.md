@@ -34,6 +34,8 @@ Landed on master, both on 2026-08-23, both by Emil Ejbyfeldt:
 Related Scala-3 work now in flight upstream, useful for context when writing to dev@:
 [SPARK-58166] `TypeTag` → `ClassTag` on `PhysicalDataType` (merged), [SPARK-58168] `Array[Nothing]`
 in `Flatten` (merged), [SPARK-58200] *Add a scala-3 build profile* ([PR #57343](https://github.com/apache/spark/pull/57343), **open**).
+That profile pins `scala3.version` 3.3.8, the previous LTS. This project targets the 3.9 LTS
+(REPORT §11), which is worth raising with its author before the derivation pitch.
 
 ---
 

@@ -1,6 +1,6 @@
 ThisBuild / organization := "io.protocatalyst"
 ThisBuild / version := "0.1.0-SNAPSHOT"
-ThisBuild / scalaVersion := "3.8.1"
+ThisBuild / scalaVersion := "3.9.0"
 
 // The Spark release everything here compiles, tests and benchmarks against: the latest release on
 // Maven Central. Spark master is covered separately (tools/master-probe, tools/master-goldens).

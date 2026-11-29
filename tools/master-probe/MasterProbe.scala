@@ -1,4 +1,4 @@
-//> using scala 3.8.1
+//> using scala 3.9.0
 //> using repository https://repository.apache.org/content/repositories/snapshots
 //> using dep org.apache.spark:spark-sql_2.13:5.0.0-SNAPSHOT
 //> using dep org.apache.spark:spark-catalyst_2.13:5.0.0-SNAPSHOT

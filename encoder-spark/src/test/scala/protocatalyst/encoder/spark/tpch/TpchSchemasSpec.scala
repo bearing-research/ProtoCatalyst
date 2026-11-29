@@ -134,6 +134,6 @@ class TpchSchemasSpec extends FunSuite:
         "DELIVER IN PERSON", "TRUCK", "egular courts above the"
       )
     )
-    assertEquals(row.numFields, 16)
+    assertEquals(row.numFields(), 16)
     // Decimal slots use offset+size encoding for variable-width. Just verify they're non-null.
     (0 until 16).foreach(i => assert(!row.isNullAt(i), s"field $i unexpectedly null"))

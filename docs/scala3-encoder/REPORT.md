@@ -178,7 +178,7 @@ This is not specific to our setup. The same failure is tracked upstream as
 in which `scala.reflect.runtime.universe` fails to initialize on the Scala 3.8+ standard library
 (identical `JavaUniverseForce.force` / "class `Array` does not have a member `apply`"), explicitly
 naming Apache Spark as an affected consumer. Being a *regression* (it worked on earlier Scala 3), it is
-a moving target that worsens as the ecosystem advances to 3.8+, not a static incompatibility — which
+a moving target that worsens as the ecosystem advances to 3.8+ (the 3.9 LTS included), not a static incompatibility — which
 sharpens the motivation: replacing the reflective path is not merely *enabling* Scala 3, it is the
 practical workaround for a compiler regression that, as of writing, has no upstream fix.
 
@@ -860,6 +860,17 @@ call. Spark Connect's wire protocol is unaffected — it already uses `AgnosticE
 shape, which the macro produces from `T` exactly as `encoderFor` does. Frameless's `TypedEncoder`
 continues to work on 2.13 and could port to Scala 3 by delegating to the macro.
 
+**Target Scala version: the 3.9 LTS.** A Scala-3 Spark should ship on a long-term-support line, and
+the proposal targets 3.9 (3.9.0, 2026-09-03), not the older 3.3 LTS. This repo builds and tests on
+3.9.0. On 3.9.0 the full suite passes, and so does the master probe: 134/134 parity checks, plus a
+stock session and typed workloads with no patch. 3.9 ships the new standard library introduced in
+3.8. So scala/scala3#25896 (§3) applies to it: on the LTS Spark would actually adopt, the Scala 2
+runtime universe cannot initialize. On 3.3, which still runs on the 2.13 standard library, the
+universe initializes, but Scala 3 still never synthesizes a `TypeTag`, so `encoderFor` has nothing to
+derive from on either line. The open scala-3 build profile ([SPARK-58200]) currently pins 3.3.8.
+Proposing 3.9 there is a version choice, separate from this proposal, but the derivation is what
+makes 3.9 viable.
+
 The migration is therefore incremental rather than coordinated: the de-reflection (1) has already
 landed on its own ([SPARK-57548], master); ship the derivation (2) into the Scala-3 cross-build's
 already-changing signatures (3); and the
@@ -1084,3 +1095,4 @@ in [`AOT_ROADMAP.md`](AOT_ROADMAP.md).
 [SPARK-57548]: https://github.com/apache/spark/pull/57303
 [SPARK-58169]: https://github.com/apache/spark/pull/57302
 [SPARK-58166]: https://github.com/apache/spark/pull/57296
+[SPARK-58200]: https://github.com/apache/spark/pull/57343

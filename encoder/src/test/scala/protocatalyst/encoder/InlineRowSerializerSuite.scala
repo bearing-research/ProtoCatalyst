@@ -88,8 +88,8 @@ class InlineRowSerializerSuite extends munit.FunSuite:
     val serializer = InlineRowSerializer.derived[InlinePrimitives]
     val original = InlinePrimitives(
       boolVal = false,
-      byteVal = -1.toByte,
-      shortVal = -100.toShort,
+      byteVal = (-1).toByte,
+      shortVal = (-100).toShort,
       intVal = -999,
       longVal = -123456789L,
       floatVal = -1.5f,

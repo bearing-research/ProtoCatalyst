@@ -22,17 +22,17 @@ and JMH harness — the precondition for a fair comparison.
 
 ## 2. Module topology
 
-`ThisBuild / scalaVersion := "3.8.1"`; individual modules override to `scala213` (2.13.18, Spark
+`ThisBuild / scalaVersion := "3.9.0"` (the 3.9 LTS line); individual modules override to `scala213` (2.13.18, Spark
 4.3.0's own) where they must touch Spark's reflection. The Spark release is one `val`
 (`sparkVersion = "4.3.0"`, the latest release), with its Arrow (`arrowVersion = "19.0.0"`).
 
 | Module | Scala | Role | Spark dependency |
 |---|---|---|---|
-| `core`, `proto` | 3.8.1 | IR, protobuf (proto is Java-only) | none |
-| `encoder` | 3.8.1 | `ProtoEncoder` (compile-time derivation engine), `InlineRowSerializer` | none |
-| `encoder-spark` | 3.8.1 | **`AgnosticEncoderBridge`** (ProtoEncoder → Spark `AgnosticEncoder`), Arrow path | spark-sql/-catalyst 4.3.0 **via `for3Use2_13`** |
-| `arrow`, `query` | 3.8.1 | Arrow IPC, query DSL | none / via encoder-spark |
-| `benchmarks` | 3.8.1 | JMH: our side (`EncoderDerivationBenchmarks`, …) | — |
+| `core`, `proto` | 3.9.0 | IR, protobuf (proto is Java-only) | none |
+| `encoder` | 3.9.0 | `ProtoEncoder` (compile-time derivation engine), `InlineRowSerializer` | none |
+| `encoder-spark` | 3.9.0 | **`AgnosticEncoderBridge`** (ProtoEncoder → Spark `AgnosticEncoder`), Arrow path | spark-sql/-catalyst 4.3.0 **via `for3Use2_13`** |
+| `arrow`, `query` | 3.9.0 | Arrow IPC, query DSL | none / via encoder-spark |
+| `benchmarks` | 3.9.0 | JMH: our side (`EncoderDerivationBenchmarks`, …) | — |
 | `benchmark-spark` | **2.13.18** | JMH: Spark baseline (`SparkEncoderDerivationBenchmarks`) **and** the parity-golden generator (`AgnosticParityFixtures`) | spark-sql/-catalyst 4.3.0 (native 2.13) |
 | `spark-catalyst` | **2.13.18** | Spark-side integration / e2e parity harness | native 2.13 |
 | `spark-reflection-patch` | **2.13.18** | Spark 4.3.0's `ScalaReflection` with `findConstructor`'s companion-`apply` fallback de-reflected — the one Scala-3 wall still in the release (`FindConstructorFallbackSpec`). The two walls it used to carry (lazy `universe`, `SparkSession.lookupCompanion`) are stock since 4.3.0 (`REFLECTION_REPLACEMENT.md` §2.1.1, `UPSTREAM_SESSION_BUILDER.md`) | native 2.13 |

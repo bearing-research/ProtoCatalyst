@@ -190,7 +190,7 @@ sbt 'encoderSpark/testOnly *ExecutionWallSpec'        # end-to-end round-trip th
 sbt test                                      # everything (~2,700 tests)
 ```
 
-Requirements: **Scala 3.8.1** / 2.13.18 (Spark modules), **JDK 21+**, **sbt 1.12+**. Spark 4.3.0.
+Requirements: **Scala 3.9.0** (the 3.9 LTS) / 2.13.18 (Spark modules), **JDK 21+**, **sbt 1.12+**. Spark 4.3.0.
 
 ## Documentation
 

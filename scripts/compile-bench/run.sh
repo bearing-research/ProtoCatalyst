@@ -15,7 +15,7 @@ OUT=$(mkdir -p "$1" && cd "$1" && pwd); shift
 NS=${*:-25 100}
 JAVA_HOME=${JAVA_HOME_21:-/opt/homebrew/opt/openjdk@21}
 J=$JAVA_HOME/bin
-SCALA=3.8.1
+SCALA=3.9.0
 VARIANTS="none mirror quoted bridge"
 WORK=$(mktemp -d)
 

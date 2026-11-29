@@ -39,7 +39,7 @@ class UnsafeRowSerializerSpec extends FunSuite:
   test("simple: serialize fills slots and read-back matches"):
     val ser = UnsafeRowSerializer.derived[Simple]
     val row = ser.serialize(Simple(42, "alice"))
-    assertEquals(row.numFields, 2)
+    assertEquals(row.numFields(), 2)
     assertEquals(row.getInt(0), 42)
     assertEquals(row.getUTF8String(1), UTF8String.fromString("alice"))
     assert(!row.isNullAt(0))

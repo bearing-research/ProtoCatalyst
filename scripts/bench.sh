@@ -109,7 +109,7 @@ Ground truth:  see "jdkVersion" and "jvm" in each micro-*.json. The
 ## Software
 
 Spark:         ${spark_version}
-Scala (S3):    3.8.1 (encoder-spark, benchmarks)
+Scala (S3):    3.9.0 (encoder-spark, benchmarks)
 Scala (S2.13): ${scala213_version} (benchmark-spark, spark-catalyst)
 Git SHA:       ${git_sha}
 

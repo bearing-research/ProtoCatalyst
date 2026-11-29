@@ -10,6 +10,10 @@ conventions for a Scala-3 build are Spark's to decide; everything else is concre
 > **Prerequisite.** This is the *encoder-derivation* piece of a Scala-3 Spark, not a whole Scala-3 port.
 > It assumes Spark is being cross-built for Scala 3 (the broader effort); encoders are *the* structural
 > derivation blocker, and this is the piece that unblocks it.
+>
+> **Target Scala version: the 3.9 LTS.** The drop-in files are built and tested on 3.9.0, against both
+> 4.3.0 and the master nightly. The open scala-3 profile ([SPARK-58200]) currently pins 3.3.8; the
+> reasons for 3.9 are in [REPORT §11](REPORT.md).
 
 ## What you take — and what you don't
 
@@ -207,3 +211,4 @@ forces regardless, and the walls that used to sit in front of both are gone on m
 
 [SPARK-57548]: https://github.com/apache/spark/pull/57303
 [SPARK-58169]: https://github.com/apache/spark/pull/57302
+[SPARK-58200]: https://github.com/apache/spark/pull/57343

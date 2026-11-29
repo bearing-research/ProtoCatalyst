@@ -9,7 +9,7 @@ Two benchmark modules exist for cross-Scala-version comparison:
 
 | Module | Scala Version | Purpose |
 |--------|---------------|---------|
-| `benchmarks` | 3.8.1 | ProtoCatalyst encoder benchmarks |
+| `benchmarks` | 3.9.0 | ProtoCatalyst encoder benchmarks |
 | `benchmark-spark` | 2.13.18 | Spark ExpressionEncoder benchmarks |
 
 The benchmarks use identical data structures and test scenarios for fair comparison.

@@ -165,7 +165,7 @@ JAVA_HOME:     ${JAVA_HOME}
 ## Software
 
 Spark:         ${spark_version} (unmodified, both halves)
-Scala:         baseline ${scala213_version} / proto 3.8.1
+Scala:         baseline ${scala213_version} / proto 3.9.0
 Git SHA:       $(git rev-parse HEAD 2>/dev/null || echo unknown)
 
 ## What differs between the two halves
