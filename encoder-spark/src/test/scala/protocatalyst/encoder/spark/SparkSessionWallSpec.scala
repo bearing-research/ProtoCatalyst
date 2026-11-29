@@ -47,9 +47,14 @@ class SparkSessionWallSpec extends FunSuite:
           scala.util.control.NonFatal(t),
           s"expected a NonFatal failure (that is why Spark's Try swallows it), got $t"
         )
+        // #25896 surfaces as whichever Scala-3-compiled stdlib symbol the universe tries to
+        // unpickle first, which varies with what the JVM has already loaded (~1 run in 8 of the
+        // full suite hits the second form).
+        val signatures =
+          List("does not have a member apply", "no symbol could be loaded from class")
         assert(
-          t.getMessage != null && t.getMessage.contains("does not have a member apply"),
-          s"expected the #25896 signature, got ${t.getClass.getName}: ${t.getMessage}"
+          t.getMessage != null && signatures.exists(t.getMessage.contains),
+          s"expected a #25896 signature, got ${t.getClass.getName}: ${t.getMessage}"
         )
 
   test("stock SparkSession.builder() yields a working session from a Scala 3 process"):
