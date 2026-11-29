@@ -146,7 +146,7 @@ registered outer scope.
 
 **Machine.** RunPod `cpu5c` CPU pod (Secure Cloud, EUR-IS-1). It has 16 vCPU, which are
 **8 dedicated physical cores** of an AMD EPYC 9575F: the container's cpuset pins both SMT siblings
-of 8 cores. Linux x86-64, Temurin JDK 21.0.13, Scala 3.8.1, Spark 4.1.2. Driver:
+of 8 cores. Linux x86-64, Temurin JDK 21.0.13, Scala 3.8.1, Spark 4.1.2 (re-run on 4.3.0 pending). Driver:
 `scripts/derivation-bench-pod.sh`, strictly sequential. Committed artifacts (JMH JSON,
 `compile-bench.txt`, `machine.txt`, the load log):
 [`data/20261128-derivation-runpod-cpu5c/`](data/20261128-derivation-runpod-cpu5c/). The source was
@@ -264,18 +264,18 @@ documented simpler alternative.**
 (`tools/master-probe/`).
 - Both compile under Spark's package name.
 - Both match the goldens master's own reflective `encoderFor` writes (`tools/master-goldens`),
-  structurally and byte for byte (134 checks). Those agree with 4.1.2's except `LocalTime`.
+  structurally and byte for byte (134 checks). Those equal 4.3.0's on the whole corpus.
 - Both pass typed `Dataset` workloads: groupByKey, joinWith, parquet.
 
-The only API drift was `LocalTimeEncoder`, which became a case class on master. Both files now get
-that leaf through `JavaTypeInference`, so they compile unchanged on 4.1.2 and on master.
+The only API drift since 4.1.2 was `LocalTimeEncoder`, which became a case class (in 4.3.0 and on
+master). Both files now name `DEFAULT_LOCAL_TIME_ENCODER`, which both have.
 
 ---
 
 ## Reproduce
 
 ```bash
-sbt 'benchmarkSpark/runMain org.apache.spark.sql.protocatalyst.AgnosticParityFixtures'   # 4.1.2 goldens (structural + rows/)
+sbt 'benchmarkSpark/runMain org.apache.spark.sql.protocatalyst.AgnosticParityFixtures'   # release goldens (structural + rows/)
 scala-cli run tools/master-goldens -- encoder-spark/src/test/resources/agnostic-parity-master  # master goldens
 scala-cli run tools/master-probe                    # both forms on Spark master, against master's goldens
 sbt 'encoderSpark/testOnly *QuotedAgnosticDerivationSpec *MirrorDerivationAuditSpec *AgnosticDerivationSpec *RowBytesParitySpec'

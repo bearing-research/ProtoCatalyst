@@ -3,7 +3,7 @@
 A step-by-step for actually upstreaming this: *what file you take, where it goes, what lines you
 change.* The argument for *why* is [REPORT §11/§11b](REPORT.md); this is the operational version.
 
-Module/package facts below are verified against the Spark 4.1.2 jars this repo builds on (`AgnosticEncoder`
+Module/package facts below are verified against the Spark 4.3.0 jars this repo builds on (`AgnosticEncoder`
 and `ScalaReflection` are in `sql-api`; `ExpressionEncoder` is in `catalyst`). Exact source-directory
 conventions for a Scala-3 build are Spark's to decide; everything else is concrete.
 
@@ -40,11 +40,9 @@ build of this repo (the `dropInGuard` module in `build.sbt` does exactly this re
 result against the real `spark-catalyst` jar, on a classpath with nothing but Spark and the Scala/JDK
 standard library, so any `protocatalyst.*` reference fails the build). The same rename compiles
 against Spark master (`5.0.0-20261127.012411-103`, `-Werror`), and on master the file matches the
-whole parity corpus byte for byte (`tools/master-probe/`). One optional master-only tidy-up: the
-`LocalTime` leaf is obtained with `JavaTypeInference.encoderFor(classOf[LocalTime])`, so that the
-same file compiles on 4.1.2 (where it is the `LocalTimeEncoder` object) and on master (where it is
-`DEFAULT_LOCAL_TIME_ENCODER`). In-tree, write `DEFAULT_LOCAL_TIME_ENCODER` directly. The same applies
-to `QuotedAgnosticDerivation.scala`, the alternative candidate (REPORT §11c). The Mirror form's entry
+whole parity corpus byte for byte (`tools/master-probe/`). The `LocalTime` leaf is
+`DEFAULT_LOCAL_TIME_ENCODER`, which exists on 4.3.0 and on master (4.1.x had a `LocalTimeEncoder`
+object instead). The same applies to `QuotedAgnosticDerivation.scala`, the alternative candidate (REPORT §11c). The Mirror form's entry
 point:
 
 ```scala
@@ -75,9 +73,9 @@ Connect) — they already consume `AgnosticEncoder`.
 > **[SPARK-57548](https://github.com/apache/spark/pull/57303)** (`7df3ac405cf7`), and the companion
 > `SparkSession` wall as **[SPARK-58169](https://github.com/apache/spark/pull/57302)**. Both were
 > arrived at independently — same file, same two lines. **Targeting master, this step is complete
-> and is no longer part of the ask.** It remains documented because (a) Spark **4.1.x** still carries
-> the reflective code, which is what this repo builds against and patches locally, and (b) it is the
-> diagnosis the rest of the migration rests on. See
+> and is no longer part of the ask.** Both first shipped in **Spark 4.3.0**, which this repo builds
+> on. It remains documented because (a) 4.1.x and 4.2.x still carry the reflective code, and (b) it
+> is the diagnosis the rest of the migration rests on. See
 > [UPSTREAM_SESSION_BUILDER.md](UPSTREAM_SESSION_BUILDER.md).
 
 Kept for the record — this was scoped as the down-payment PR before it landed upstream. **The change
@@ -127,8 +125,8 @@ land separately from the 2-line down-payment.
 ### Separate follow-up — `SparkSession.lookupCompanion` (`sql-api`), the session wall — **already upstream**
 
 > **Status: fixed on master by [SPARK-58169](https://github.com/apache/spark/pull/57302)**, using the
-> same `MODULE$` read described below (via a new `SparkClassUtils.getCompanionObject` helper). Still
-> present in 4.1.x. What remains open upstream is only the misleading error message this problem
+> same `MODULE$` read described below (via a new `SparkClassUtils.getCompanionObject` helper). First
+> released in 4.3.0; still present in 4.1.x and 4.2.x. What remains open upstream is only the misleading error message this problem
 > produced — see [UPSTREAM_SESSION_BUILDER.md](UPSTREAM_SESSION_BUILDER.md) §4.
 
 Independent of everything encoder-related, and **hit before any of it**: `SparkSession.builder()`

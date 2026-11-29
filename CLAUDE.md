@@ -16,9 +16,10 @@ init under Scala 3.8).
 - **Primary goal:** push Spark toward Scala 3. Stock Spark is the correctness oracle + benchmark
   baseline only — we do not ship a plugin.
 - **Strategy:** tech-report-first to gain traction, then upstream, **targeting Spark master (5.0.0),
-  not 4.1.x**. The 2-line `ScalaReflection` down-payment landed upstream independently on 2026-08-23
-  (SPARK-57548), as did the `SparkSession.builder()` fix (SPARK-58169) — so the ask is now the
-  derivation itself: `AgnosticDerivation.scala` is the drop-in file. See
+  no backports**. The 2-line `ScalaReflection` down-payment landed upstream independently on 2026-08-23
+  (SPARK-57548), as did the `SparkSession.builder()` fix (SPARK-58169); both ship in **Spark 4.3.0**
+  (2026-10-27), the first release with them. So the ask is now the derivation itself:
+  `AgnosticDerivation.scala` is the drop-in file. See
   `docs/scala3-encoder/UPSTREAM_SESSION_BUILDER.md`.
 
 Key docs (docs are split into `docs/scala3-encoder/`, `docs/compiler/`, `docs/decisions/`):
@@ -31,11 +32,14 @@ Key docs (docs are split into `docs/scala3-encoder/`, `docs/compiler/`, `docs/de
 
 ## Build & toolchain
 
-- sbt **1.12.1**. `ThisBuild/scalaVersion := 3.8.1`; some modules pin **2.13.16** (see below).
+- sbt **1.12.1**. `ThisBuild/scalaVersion := 3.8.1`; the 2.13 modules use `scala213` = **2.13.18**
+  (Spark's own). Versions are `val`s at the top of `build.sbt`: `sparkVersion`, `scala213`,
+  `arrowVersion`, `semanticdb213`.
 - **JDK 21 is required** and is wired via `.sbtopts` (`-java-home /opt/homebrew/opt/openjdk@21`).
-  The shell's default `java` is JDK 1.8 and will NOT run scalac/Spark 4.1. If you run scalac or a
+  The shell's default `java` is JDK 1.8 and will NOT run scalac/Spark 4.x. If you run scalac or a
   Scala 3 JVM directly (outside sbt), first `export JAVA_HOME=/opt/homebrew/opt/openjdk@21`.
-- Spark target: **4.1.2**. Test framework: **munit**. Scala 3 modules compile with `-Werror`
+- Spark target: **4.3.0**, the latest release (Spark master is covered by `tools/master-probe` and
+  `tools/master-goldens`; bump `sparkVersion` when a newer release ships). Test framework: **munit**. Scala 3 modules compile with `-Werror`
   (2.13 modules deliberately do not — Spark deprecations).
 - The Truffle modules override `javaHome` to `/Library/Java/JavaVirtualMachines/graalvm-21.jdk`.
 
@@ -46,8 +50,8 @@ one build:
 
 - **Scala 3 (3.8.1):** `core`, `encoder`, `arrow`, `query`, `sql-parser`, `executor`, `ml-*`,
   `benchmarks`, `encoderSpark` (which consumes Spark's 2.13 jars via `CrossVersion.for3Use2_13`).
-- **Scala 2.13.16:** `benchmarkSpark` (Spark baseline + parity-golden generator), `sparkCatalyst`,
-  `sparkReflectionPatch` (the 2-line patched `ScalaReflection`).
+- **Scala 2.13.18:** `benchmarkSpark` (Spark baseline + parity-golden generator), `sparkCatalyst`,
+  `sparkReflectionPatch` (the `findConstructor`-patched `ScalaReflection`).
 - **Java:** `proto` (protobuf schema, consumed by both Scala versions), `truffle-exec`.
 
 The seam that makes this work: `ExpressionEncoder.apply[T](enc: AgnosticEncoder[T])` — the
@@ -134,7 +138,7 @@ sbt 'benchmarkSpark/runMain org.apache.spark.sql.protocatalyst.ColdStartProbe'  
 
 Regenerate parity goldens after adding a corpus type (edit both the 2.13 fixtures and
 `ParityCorpus.scala`/`ParitySamples.scala`; the generator writes structural `*.agnostic` goldens and
-`rows/*.row` UnsafeRow-byte goldens). There are two sets from the same generator: Spark 4.1.2
+`rows/*.row` UnsafeRow-byte goldens). There are two sets from the same generator: the Spark release
 (`agnostic-parity/`, via sbt) and Spark master (`agnostic-parity-master/`, via scala-cli on 2.13.18).
 `MasterGoldenDriftSpec` fails on any undocumented difference between them:
 ```bash
@@ -152,13 +156,13 @@ sbt 'encoderSpark/testOnly *AgnosticDerivationSpec *AgnosticEncoderBridgeSpec *Q
   file and `sbt compile` fails — that is the guard proving the "rename the package and it's
   `encoderFor`'s replacement" claim, so fix the reference, don't weaken the guard.
 - **`encoderSpark`'s test classpath prepends `sparkReflectionPatch`'s products** to shadow Spark's
-  own `ScalaReflection`. That is what lets `ExecutionWallSpec` run Spark's real ser/deser from a
-  Scala 3 process. Changing the patch changes what those tests prove.
-- `spark-reflection-patch` holds **verbatim copies of Spark 4.1.2 sources** with minimal changes:
-  `ScalaReflection` (lazy `universe`; `NameTransformer.encode`; plus the separate `findConstructor`
-  companion-apply de-reflection) and `SparkSession` (sql-api — `lookupCompanion` de-reflected, without
-  which a Scala 3 process cannot create a session at all; see REPORT §3b). Keep every diff minimal and
-  upstream-shaped — they *are* the PRs.
+  own `ScalaReflection`. On 4.3.0 only `FindConstructorFallbackSpec` depends on it (without it that
+  spec hits scala/scala3#25896); `ExecutionWallSpec` and `SparkSessionWallSpec` pass on stock 4.3.0.
+- `spark-reflection-patch` holds a **verbatim copy of Spark 4.3.0's `ScalaReflection`** with one
+  change: `findConstructor`'s companion-`apply` fallback on Java reflection. The lazy `universe`,
+  `NameTransformer.encode` and the `SparkSession` `lookupCompanion` fix are stock since 4.3.0, so
+  they are no longer in the module. Rebase it on each Spark bump; keep the diff minimal and
+  upstream-shaped — it *is* the PR.
 
 ## Hard constraints (do not violate)
 
@@ -182,17 +186,19 @@ master the same day by an outside contributor (SPARK-57548 = the 2-line down-pay
 SPARK-58169 = the session-builder de-reflection), alongside SPARK-58166/58168 and an open scala-3
 build profile (SPARK-58200). So the down-payment PR is no longer an available ask; **compile-time
 encoder derivation remains untouched upstream** and is the contribution. Decision: target master, do
-not pursue 4.1.x backports.
+not pursue backports. Spark 4.3.0 (2026-10-27) is the first release with both fixes (4.1.4 and 4.2.1
+still have both walls); the build moved to it on 2026-11-28.
 
 Master-snapshot validation is **done** (`tools/master-probe/`, `scala-cli run tools/master-probe`
 from the repo root). On 2026-11-28 the stock nightly `5.0.0-20261127.012411-103` (which carries both
 fixes, nothing applied) ran a Scala 3 driver end to end. Both drop-in forms matched goldens written by
 *master's own* reflective `encoderFor` (`tools/master-goldens`, same commit), structurally and byte
-for byte (134/134), and passed typed workloads: groupByKey, joinWith, parquet. Master's `encoderFor`
-agrees with 4.1.2's except `LocalTimeEncoder(6)`. The sbt build stays on 4.1.2 on purpose
-(benchmark baseline; the wall patch reproduces the shipped version). Both files also compile on master with only the package renamed. Master drifted
-once: `LocalTimeEncoder` became a case class. Both drop-ins now get that leaf via
-`JavaTypeInference.encoderFor(classOf[LocalTime])`, so they compile unchanged on 4.1.2 and master.
+for byte (134/134), and passed typed workloads: groupByKey, joinWith, parquet. Both files also
+compile on master with only the package renamed. 4.3.0's reflective `encoderFor` and master's agree
+on the whole corpus (4.1.2 differed only in `LocalTimeEncoder`, now `LocalTimeEncoder(6)`), so both
+drop-ins name `DEFAULT_LOCAL_TIME_ENCODER` directly. The derivation benchmarks in REPORT §9/§11c were
+measured on 4.1.2; re-running them on 4.3.0 (`scripts/derivation-bench-pod.sh`, RunPod cpu5c) is
+pending.
 The probe compiles the real files plus the shared test corpus (`ParityCorpus.scala`,
 `ParitySamples.scala`): keep those two free of munit and of non-drop-in `protocatalyst.*` code.
 

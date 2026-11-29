@@ -34,10 +34,11 @@ What is checked, for **both** drop-in forms:
 
    In total: 134 checks, 0 failures.
 
-   **Control:** pointed at the 4.1.2 set instead
+   **Control (2026-11-28, before the build moved to 4.3.0):** pointed at the then-4.1.2 release set
    (`scala-cli run tools/master-probe -- encoder-spark/src/test/resources/agnostic-parity`), exactly
-   two checks fail: `mirror Timed structure` and `quoted Timed structure`. That is the `LocalTime`
-   drift, so the probe sees the difference between the two sets.
+   two checks failed: `mirror Timed structure` and `quoted Timed structure`. That is the `LocalTime`
+   drift, so the probe sees a difference between golden sets. The release set is now 4.3.0's, which
+   equals master's, so the same command passes.
 2. **Scala-3-only shapes:** a Scala 3 enum field and a sealed family of case objects round-trip.
 3. **`LocalTime`:** the derived leaf *is* master's `DEFAULT_LOCAL_TIME_ENCODER` (object equality,
    not only the same rendering), and a `Dataset` of it round-trips. TIME needs
@@ -54,10 +55,10 @@ clean. This is the `dropInGuard` check, run against master.
 
 **API drift found and fixed.** Master turned `AgnosticEncoders.LocalTimeEncoder` from a
 `case object` into `case class LocalTimeEncoder(precision: Int)`, with `DEFAULT_LOCAL_TIME_ENCODER`
-as the default. Both drop-ins referenced the 4.1.2 object, so neither compiled on master. Both now
-obtain the leaf with `JavaTypeInference.encoderFor(classOf[LocalTime])`. That is Spark's own lookup:
-a `Class` comparison, not Scala reflection. It returns the right value on each version, so the files
-compile unchanged on both. A master-only PR can write `DEFAULT_LOCAL_TIME_ENCODER` instead. The
+as the default. Both drop-ins referenced the 4.1.2 object, so neither compiled on master. They first
+obtained the leaf with `JavaTypeInference.encoderFor(classOf[LocalTime])` (a `Class` lookup that
+worked on both). Since the build moved to 4.3.0, which also has `DEFAULT_LOCAL_TIME_ENCODER`, they
+name it directly. The
 test-side dump had the same kind of drift (`CharEncoder`/`VarcharEncoder` now carry a `dt`, not a
 `length`) and reads the length from the data type now.
 
@@ -108,7 +109,7 @@ java --add-opens=java.base/java.lang=ALL-UNNAMED ... -cp "$FIX:$CP" MasterProbe
 The probe carries its `//> using` directives inline (Scala version, the Apache snapshot repository,
 the Spark deps, the JDK 21 `--add-opens` set and the source files it compiles), so
 `scala-cli run tools/master-probe` is self-contained. `ParityCorpus.scala` and `ParitySamples.scala`
-are the same files `encoderSpark`'s tests use, so the probe and the 4.1.2 suite cannot drift apart.
+are the same files `encoderSpark`'s tests use, so the probe and the sbt suite cannot drift apart.
 
 [SPARK-57548]: https://github.com/apache/spark/pull/57303
 [SPARK-58169]: https://github.com/apache/spark/pull/57302

@@ -22,19 +22,20 @@ and JMH harness — the precondition for a fair comparison.
 
 ## 2. Module topology
 
-`ThisBuild / scalaVersion := "3.8.1"`; individual modules override to `2.13.16` where they must
-touch Spark's reflection.
+`ThisBuild / scalaVersion := "3.8.1"`; individual modules override to `scala213` (2.13.18, Spark
+4.3.0's own) where they must touch Spark's reflection. The Spark release is one `val`
+(`sparkVersion = "4.3.0"`, the latest release), with its Arrow (`arrowVersion = "19.0.0"`).
 
 | Module | Scala | Role | Spark dependency |
 |---|---|---|---|
 | `core`, `proto` | 3.8.1 | IR, protobuf (proto is Java-only) | none |
 | `encoder` | 3.8.1 | `ProtoEncoder` (compile-time derivation engine), `InlineRowSerializer` | none |
-| `encoder-spark` | 3.8.1 | **`AgnosticEncoderBridge`** (ProtoEncoder → Spark `AgnosticEncoder`), Arrow path | spark-sql/-catalyst 4.1.2 **via `for3Use2_13`** |
+| `encoder-spark` | 3.8.1 | **`AgnosticEncoderBridge`** (ProtoEncoder → Spark `AgnosticEncoder`), Arrow path | spark-sql/-catalyst 4.3.0 **via `for3Use2_13`** |
 | `arrow`, `query` | 3.8.1 | Arrow IPC, query DSL | none / via encoder-spark |
 | `benchmarks` | 3.8.1 | JMH: our side (`EncoderDerivationBenchmarks`, …) | — |
-| `benchmark-spark` | **2.13.16** | JMH: Spark baseline (`SparkEncoderDerivationBenchmarks`) **and** the parity-golden generator (`AgnosticParityFixtures`) | spark-sql/-catalyst 4.1.2 (native 2.13) |
-| `spark-catalyst` | **2.13.16** | Spark-side integration / e2e parity harness | native 2.13 |
-| `spark-reflection-patch` | **2.13.16** | Patched `ScalaReflection` (2 lines) + `sql-api` `SparkSession` (de-reflected `lookupCompanion`) — the execution-wall demonstrators for released 4.1.2; both fixed upstream on master (`REFLECTION_REPLACEMENT.md` §2.1.1, `UPSTREAM_SESSION_BUILDER.md`) | native 2.13 |
+| `benchmark-spark` | **2.13.18** | JMH: Spark baseline (`SparkEncoderDerivationBenchmarks`) **and** the parity-golden generator (`AgnosticParityFixtures`) | spark-sql/-catalyst 4.3.0 (native 2.13) |
+| `spark-catalyst` | **2.13.18** | Spark-side integration / e2e parity harness | native 2.13 |
+| `spark-reflection-patch` | **2.13.18** | Spark 4.3.0's `ScalaReflection` with `findConstructor`'s companion-`apply` fallback de-reflected — the one Scala-3 wall still in the release (`FindConstructorFallbackSpec`). The two walls it used to carry (lazy `universe`, `SparkSession.lookupCompanion`) are stock since 4.3.0 (`REFLECTION_REPLACEMENT.md` §2.1.1, `UPSTREAM_SESSION_BUILDER.md`) | native 2.13 |
 
 ## 3. How the cross-version wiring works
 
@@ -43,7 +44,7 @@ touch Spark's reflection.
 `encoder-spark` is Scala 3 but depends on Spark, which only publishes `_2.13` artifacts:
 
 ```scala
-("org.apache.spark" %% "spark-sql" % "4.1.2").cross(CrossVersion.for3Use2_13)
+("org.apache.spark" %% "spark-sql" % sparkVersion).cross(CrossVersion.for3Use2_13)
 ```
 
 `for3Use2_13` tells the resolver to fetch the `_2.13` artifact for a Scala 3 build. This works
@@ -59,30 +60,27 @@ ExpressionEncoder.apply[T](enc: AgnosticEncoder[T])   // reflection-free; callab
 `AgnosticEncoderBridge.toAgnostic` produces the `AgnosticEncoder[T]`; from there Spark's pipeline is
 reused unchanged.
 
-### 3.2 The SIP-51 escape hatch
+### 3.2 Scala 2.13 version and SemanticDB
 
-Spark 4.1.2 transitively pulls `scala-library` 2.13.17/18, while the 2.13 modules pin
-`scalaVersion := "2.13.16"` (the newest with a published `semanticdb-scalac` for Scalafix). SIP-51
-flags this as a backward-compatibility risk; we demote it:
-
-```scala
-allowUnsafeScalaLibUpgrade := true
-```
-
-Safe here because we don't link against symbols that exist only in the newer stdlib. This is a real
-migration cost worth disclosing (toolchain lag), not hidden — see `BENCHMARKS.md` §3.5 (Honesty rules).
+The 2.13 modules use Spark's own Scala (`scala213`, 2.13.18 for 4.3.0), so SIP-51's
+`allowUnsafeScalaLibUpgrade` escape hatch is no longer needed. sbt-scalafix 0.14.2's default
+SemanticDB (4.13.1.1) predates 2.13.18, so those modules pin `semanticdbVersion := semanticdb213`
+(4.17.4). While the build was on 4.1.2 it pinned 2.13.16 and demoted the SIP-51 check, because no
+SemanticDB existed yet for the Scala that Spark pulled in: toolchain lag worth disclosing
+(`BENCHMARKS.md` §3.5).
 
 ### 3.3 The classpath-shadow demonstrator
 
-`spark-reflection-patch` compiles verbatim copies of two Spark 4.1.2 sources, as 2.13 bytecode:
-`ScalaReflection` (two lines changed) and `sql-api`'s `SparkSession` (`lookupCompanion` de-reflected,
-without which a Scala 3 process cannot create a session at all). It is prepended to `encoder-spark`'s
-**test** classpath so the JVM loads *ours* instead of Spark's (a class is resolved by the first match
-on the classpath):
+`spark-reflection-patch` compiles a verbatim copy of Spark 4.3.0's `ScalaReflection`, as 2.13
+bytecode, with one change: `findConstructor`'s companion-`apply` fallback uses Java reflection
+instead of the runtime universe. It is prepended to `encoder-spark`'s **test** classpath so the JVM
+loads *ours* instead of Spark's (a class is resolved by the first match on the classpath). Only
+`FindConstructorFallbackSpec` depends on it: run without it on stock 4.3.0, that spec fails with
+scala/scala3#25896, while `ExecutionWallSpec` and `SparkSessionWallSpec` pass.
 
-> Both changes landed upstream on Spark **master** on 2026-08-23 (SPARK-57548, SPARK-58169), reached
-> independently. Released **4.1.x still carries the reflective code**, which is what this build
-> targets — so this module is a build accommodation for 4.1.2, not a proposal. See
+> Until the build moved to 4.3.0, this module also carried the 2-line down-payment and a de-reflected
+> `SparkSession.lookupCompanion`. Both landed upstream (SPARK-57548, SPARK-58169, reached
+> independently) and first shipped in **4.3.0**; 4.1.x and 4.2.x still carry the reflective code. See
 > [UPSTREAM_SESSION_BUILDER.md](UPSTREAM_SESSION_BUILDER.md).
 
 ```scala
@@ -118,14 +116,17 @@ asserted on the 3 side:
   compiles the same `AgnosticParityFixtures.scala` against the latest `5.0.0-SNAPSHOT` and writes
   `agnostic-parity-master/`. Each set records its Spark commit in `SPARK_BUILD.txt`.
   `MasterGoldenDriftSpec` fails on any difference between the two sets that is not listed with its
-  cause; today that is only `Timed` (`LocalTimeEncoder(6)` on master). `tools/master-probe` checks
-  both drop-in forms against the master set on master.
+  cause. Today there are none: 4.3.0 and master agree on the whole corpus. (4.1.2 differed in one,
+  `Timed`: `LocalTimeEncoder` before `LocalTimeEncoder(6)`.) `tools/master-probe` checks both
+  drop-in forms against the master set on master.
 
-**Why the build stays on 4.1.2.** The project targets master, but the sbt build pins the release on
-purpose:
+**Why the build is on the latest release, not master.** The project targets master, but the sbt
+build pins a release on purpose:
 - the benchmarks need a reproducible, citable baseline that people actually run;
-- `spark-reflection-patch` and the wall tests reproduce walls that exist only in the shipped
-  version.
+- a nightly is neither, and old snapshots are purged.
+
+Bump `sparkVersion` when a new release ships. Then regenerate the release goldens and every
+Spark-generated fixture, rebase `spark-reflection-patch`, and re-run the benchmarks.
 
 Master is covered by the two scala-cli tools, so the generator must keep compiling against both:
 only members that exist in both versions.

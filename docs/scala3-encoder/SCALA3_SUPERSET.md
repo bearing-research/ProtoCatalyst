@@ -30,9 +30,10 @@ we do, why, where it's implemented, and how it's validated.
 
 > Corollary (see `REFLECTION_REPLACEMENT.md` §2.1): even *running* Spark's serializer codegen from a
 > Scala 3 process crashes, because `Invoke`/`NewInstance` touch the `ScalaReflection` object whose
-> eager `val universe` can't initialize against the Scala 3 stdlib. Stock Spark **4.1.x** cannot run
-> on Scala 3 (this repo patches it locally). Spark master no longer has that wall: [SPARK-57548] and
-> [SPARK-58169] (2026-08-23) removed it and the session-builder one (REPORT §3, §3b).
+> eager `val universe` can't initialize against the Scala 3 stdlib. Stock Spark **4.1.x and 4.2.x**
+> cannot run on Scala 3. **4.3.0**, which this repo builds on, no longer has that wall: [SPARK-57548]
+> and [SPARK-58169] (master 2026-08-23, released in 4.3.0) removed it and the session-builder one
+> (REPORT §3, §3b).
 
 ---
 
@@ -105,10 +106,10 @@ These are part of the superset (we encode more than Spark) but are **not** Scala
 `toString`/`parse` pair (no `scala.reflect.runtime`), and the String base makes the round-trip
 lossless — a Timestamp base would collapse OffsetDateTime/ZonedDateTime to a UTC instant and drop the
 offset/zone. Validated by **self-consistent end-to-end round-trips** through Spark's real ser/deser
-(`ExecutionWallSpec`, enabled by the §2.1.1 patch) plus a structural shape assertion. `java.util.Date`
-and `LocalTime` remain unbridged (`LocalTime` has a `LocalTimeEncoder` in Spark 4.1.2's ADT, but
-`ExpressionEncoder` rejects `TimeType` at serializer-construction time, so there is no working Spark
-target to validate against).
+(`ExecutionWallSpec`, on stock 4.3.0) plus a structural shape assertion. `java.util.Date`
+and `LocalTime` remain unbridged (`LocalTime` has a `LocalTimeEncoder` in Spark's ADT, but
+`ExpressionEncoder` rejects `TimeType` at serializer-construction time unless the internal
+`spark.sql.timeType.enabled` is set). The drop-in derivations do cover `LocalTime`.
 
 ---
 

@@ -41,7 +41,7 @@ in `Flatten` (merged), [SPARK-58200] *Add a scala-3 build profile* ([PR #57343](
 
 ### Reproduction
 
-From a **Scala 3.8+** process against Spark **4.1.x** (Scala 2.13 jars, `CrossVersion.for3Use2_13`):
+From a **Scala 3.8+** process against Spark **4.1.x or 4.2.x** (Scala 2.13 jars, `CrossVersion.for3Use2_13`; fixed in 4.3.0):
 
 ```scala
 val spark = SparkSession.builder().master("local[2]").getOrCreate()
@@ -64,7 +64,7 @@ reading `MODULE$` returns a valid `SparkSessionCompanion`.
 
 ### Root cause
 
-`sql/api/.../SparkSession.scala` (4.1.x):
+`sql/api/.../SparkSession.scala` (4.1.x, 4.2.x):
 
 ```scala
 private[this] def lookupCompanion(name: String): SparkSessionCompanion = {
@@ -96,9 +96,10 @@ involved. Any Scala 3 program calling `SparkSession.builder()` fails here first.
 
 ## §3. Position — target master, do not ask for backports
 
-**Decision: this project targets the latest Spark (master, 5.0.0-SNAPSHOT), not 4.1.x.**
+**Decision: this project targets the latest Spark (master, 5.0.0-SNAPSHOT), with no backports.**
 
-Both fixes are already there. Asking for a 4.1.x backport would mean spending credibility with
+Both fixes are already there, and both first shipped in **4.3.0** (2026-10-27), which the build now
+uses. Asking for a 4.1.x or 4.2.x backport would mean spending credibility with
 maintainers on a release-management argument — for changes that are, from their side, already done —
 right before asking them to consider something much larger (compile-time encoder derivation). The
 scarce resource is reviewer attention on the derivation proposal, not access to a released artifact.
@@ -108,9 +109,10 @@ What follows from targeting master:
 - **The de-reflection is off the ask entirely.** [REPORT §11](REPORT.md) is rescoped: what remains is
   the derivation (one file, plus its call site in `ExpressionEncoder.apply[T]()`) and the `TypeTag`
   bounds that Scala 3 forces regardless. The walls that used to precede both are gone.
-- **`spark-reflection-patch` becomes a local build accommodation, not a proposal.** It exists so this
-  repo can drive *released* 4.1.2 from Scala 3. It should be described that way from now on — not as
-  "the patch Spark should take", which is what it was before 2026-08-23.
+- **`spark-reflection-patch` shrank to one change.** While the build was on 4.1.2 it carried both
+  fixes so this repo could drive that release from Scala 3. On 4.3.0 both are stock, and the module
+  holds only `findConstructor`'s companion-`apply` fallback, which is still reflective in 4.3.0 (an
+  edge-case follow-up someone may still file; `FindConstructorFallbackSpec`).
 - **Validated (2026-08-23): a Scala 3 driver works on master with no ProtoCatalyst patch** — only
   the two upstream fixes. Run against snapshot `5.0.0-20260823.002322-57`, which predates them, with
   SPARK-58169 + SPARK-57548 re-applied locally to that nightly's own sources
@@ -128,8 +130,11 @@ What follows from targeting master:
 
   One encoder-API drift was found and absorbed (`LocalTimeEncoder` became a case class). Details:
   [`tools/master-probe/README.md`](../../tools/master-probe/README.md).
-- **Consequence:** `spark-reflection-patch` exists only for *released* 4.1.2. When the build moves to
-  5.0.0 it can be retired — worth revisiting when 5.0.0 nears release.
+- **Released (2026-10-27):** Spark **4.3.0** is the first release with both fixes; 4.1.4 and 4.2.1
+  (October 2026) still have both walls. The build moved to 4.3.0 on 2026-11-28. A Scala 3 driver
+  runs on it unpatched (`SparkSessionWallSpec`, `ExecutionWallSpec`), and its reflective
+  `encoderFor` matches master's on the whole parity corpus. §4's `DEFAULT_COMPANION` still discards
+  the cause in 4.3.0.
 
 ## §4. The one thing left to file — `DEFAULT_COMPANION` discards the cause
 

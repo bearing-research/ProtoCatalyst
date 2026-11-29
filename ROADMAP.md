@@ -22,7 +22,7 @@ ProtoCatalyst moves safe, deterministic parts of Spark SQL/Catalyst from runtime
 | IR physical plan node types | 30 |
 | Protobuf definitions | 8 files |
 | Execution backends | 3 (Spark, Local Arrow, DataFusion); Velox not started |
-| Spark target | 4.1.2 |
+| Spark target | 4.3.0 (latest release; master via `tools/master-probe`) |
 
 ---
 

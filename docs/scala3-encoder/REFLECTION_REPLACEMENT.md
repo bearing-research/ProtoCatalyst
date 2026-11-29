@@ -149,12 +149,13 @@ is: **`encoderFor`/`schemaFor` (the real work) + two trivial expression-layer ut
 > **Upstream status (2026-08-23):** these two lines have since landed on Spark **master** as
 > [SPARK-57548](https://github.com/apache/spark/pull/57303), and the companion `SparkSession.builder()`
 > wall as [SPARK-58169](https://github.com/apache/spark/pull/57302) — both reached independently.
-> Released **4.1.x still carries both**, so this module is what lets the repo drive 4.1.2 from Scala 3;
-> it is a local build accommodation now, not a proposal.
+> Both first shipped in **Spark 4.3.0**, which this repo now builds on, so the module no longer
+> carries them; 4.1.x and 4.2.x still do. What remains in it is `findConstructor`'s companion-`apply`
+> fallback, still reflective in 4.3.0. The description below is the module as it was on 4.1.2.
 > See [UPSTREAM_SESSION_BUILDER.md](UPSTREAM_SESSION_BUILDER.md).
 
 The claim above is now backed by a working demonstrator rather than reasoning alone. The module
-`spark-reflection-patch` is a **verbatim copy of Spark 4.1.2's `ScalaReflection`** (the `sql-api`
+`spark-reflection-patch` was a **verbatim copy of Spark 4.1.2's `ScalaReflection`** (the `sql-api`
 copy) with exactly **two lines** changed:
 
 1. `val universe` → **`lazy val universe`** — the object's `<clinit>` no longer forces runtime
@@ -252,7 +253,7 @@ expects a `String` at runtime and would fail on a `UUID` field. So each extensio
   the leaf serializer needs. *(A `TransformingEncoder` golden has no `ScalaReflection` counterpart, so
   these are validated by round-trip, not structural parity.)*
 - **or rejected** (D3 runtime error) when no faithful Spark representation exists — `LocalTime`/
-  `TimeType` (Spark 4.1 rejects it outright) and the data-carrying **sum-type** encoder (no
+  `TimeType` (Spark rejects it unless the internal `spark.sql.timeType.enabled` is set) and the data-carrying **sum-type** encoder (no
   `AgnosticEncoder` equivalent; `SparkTypeMapping` already flags `ProtoType.SumType` as un-lowerable).
 
 Whether to *implement* the codec-wrapped extensions or simply reject all extensions in M1 is an
@@ -415,8 +416,8 @@ shows the same shape: Spark 538→437→403→402 ops/s across 1→2→4→8 thr
   confirms the degradation is the lock, not per-type cost. These numbers are for the bridge path;
   the drop-in is measured separately (`DerivationApproachBenchmarks`, REPORT §11c). Compile-time
   cost: `scripts/compile-bench/` (REPORT §9c, §11c). Remaining: cross-arch EC2 sweep.
-- **M6 — Break the execution wall — ✅ DONE (§2.1.1).** `spark-reflection-patch` = Spark 4.1.2's
-  `ScalaReflection` with two lines changed (lazy `universe`; `encodeFieldNameToIdentifier` via
+- **M6 — Break the execution wall — ✅ DONE (§2.1.1; upstream, stock since Spark 4.3.0).**
+  `spark-reflection-patch` was Spark 4.1.2's `ScalaReflection` with two lines changed (lazy `universe`; `encodeFieldNameToIdentifier` via
   `NameTransformer.encode`), compiled on 2.13 and shadowing Spark's copy on `encoder-spark`'s test
   classpath. `ExecutionWallSpec` then round-trips real values (29 cases across the corpus) through
   Spark's **unmodified** codegen ser/deser **from a Scala 3 process** — turning structural parity
