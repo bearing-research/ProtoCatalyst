@@ -113,6 +113,8 @@ case class NestedColls(
     mo: Map[String, Seq[Address]],
     os: Option[Seq[Address]]
 )
+// TIME: the one leaf Spark master changed (`LocalTimeEncoder` → `LocalTimeEncoder(precision)`).
+case class Timed(id: Int, at: java.time.LocalTime)
 
 // === Scala-3-side-only fixtures: Spark rejects these at run time, or has no counterpart.
 
@@ -153,6 +155,20 @@ class Outer:
 /** Shared canonical dump + golden loader for the parity specs (same yardstick as
   * `AgnosticParityFixtures.canonical` on the 2.13 side, plus Scala-3-only node kinds).
   */
+/** The two golden sets, both written by `AgnosticParityFixtures` from Spark's reflective
+  * `encoderFor`: on Spark 4.1.2 (`sbt benchmarkSpark/runMain …`) and on Spark master
+  * (`tools/master-goldens`). Each holds a `SPARK_BUILD.txt` naming the Spark commit. Paths are
+  * repository-relative.
+  */
+object ParityGoldens:
+  val spark412: String = "encoder-spark/src/test/resources/agnostic-parity"
+  val master: String = "encoder-spark/src/test/resources/agnostic-parity-master"
+
+  /** The `key=value` lines of a golden set's `SPARK_BUILD.txt` (version, revision, branch, date). */
+  def build(root: String): Map[String, String] =
+    val lines = Files.readAllLines(Paths.get(root, "SPARK_BUILD.txt")).toArray.map(_.toString)
+    lines.flatMap(_.split("=", 2) match { case Array(k, v) => Some(k -> v); case _ => None }).toMap
+
 object ParityCanonical:
   def cname(c: Class[?]): String =
     if c.getName.startsWith("scala.") || c.getName.startsWith("java.") then c.getName
@@ -186,15 +202,19 @@ object ParityCanonical:
     case t: TransformingEncoder[?, ?] =>
       s"Transforming[${cname(t.clsTag.runtimeClass)},${canonical(t.transformed)}]"
     case u: UDTEncoder[?] => s"UDT[${u.udt.getClass.getSimpleName}]"
-    case leaf             => leaf.getClass.getSimpleName.stripSuffix("$")
+    // A parametric leaf not matched above renders its parameters: `LocalTimeEncoder` is a case
+    // object on 4.1.2 but `LocalTimeEncoder(precision)` on master.
+    case leaf: Product if leaf.productArity > 0 =>
+      leaf.getClass.getSimpleName + leaf.productIterator.mkString("(", ",", ")")
+    case leaf => leaf.getClass.getSimpleName.stripSuffix("$")
 
   private def field(f: EncoderField): String =
     f.name + ":" + canonical(f.enc) + (if f.nullable then "?" else "!") +
       (if f.metadata != Metadata.empty then "{" + f.metadata.json + "}" else "") +
       f.readMethod.fold("")(m => s"<r=$m>") + f.writeMethod.fold("")(m => s"<w=$m>")
 
-  def golden(name: String): String =
-    val path = Paths.get("encoder-spark/src/test/resources/agnostic-parity", s"$name.agnostic")
+  def golden(name: String, root: String = ParityGoldens.spark412): String =
+    val path = Paths.get(root, s"$name.agnostic")
     require(Files.exists(path), s"Missing golden $path — regenerate with AgnosticParityFixtures")
     new String(Files.readAllBytes(path)).trim
 
@@ -223,7 +243,8 @@ object ParityCanonical:
       "JavaEnums",
       "ScalaEnum",
       "ValueClass",
-      "NestedColls"
+      "NestedColls",
+      "Timed"
     )
 
 /** Enum-typed fields, for end-to-end round-trips of the name-table codec. */

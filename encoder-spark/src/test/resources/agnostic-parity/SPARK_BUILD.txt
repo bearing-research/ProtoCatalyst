@@ -1,0 +1,4 @@
+version=4.1.2
+revision=f0bb2e6a47d0ebda424ffd633fcea8644a597954
+branch=HEAD
+date=2026-05-16T09:45:25Z

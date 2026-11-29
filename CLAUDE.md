@@ -132,10 +132,14 @@ sbt 'benchmarkSpark/runMain org.apache.spark.sql.protocatalyst.ColdStartProbe'  
 ./scripts/query-bench.sh 1 5 10                         # citable: SF=1, 5 reps, 10 steady iters
 ```
 
-Regenerate parity goldens after adding a corpus type (edit both the 2.13 fixtures and the 3 spec;
-the generator writes structural `*.agnostic` goldens and `rows/*.row` UnsafeRow-byte goldens):
+Regenerate parity goldens after adding a corpus type (edit both the 2.13 fixtures and
+`ParityCorpus.scala`/`ParitySamples.scala`; the generator writes structural `*.agnostic` goldens and
+`rows/*.row` UnsafeRow-byte goldens). There are two sets from the same generator: Spark 4.1.2
+(`agnostic-parity/`, via sbt) and Spark master (`agnostic-parity-master/`, via scala-cli on 2.13.18).
+`MasterGoldenDriftSpec` fails on any undocumented difference between them:
 ```bash
 sbt 'benchmarkSpark/runMain org.apache.spark.sql.protocatalyst.AgnosticParityFixtures'
+scala-cli run tools/master-goldens -- encoder-spark/src/test/resources/agnostic-parity-master
 sbt 'encoderSpark/testOnly *AgnosticDerivationSpec *AgnosticEncoderBridgeSpec *QuotedAgnosticDerivationSpec *RowBytesParitySpec'
 ```
 
@@ -182,9 +186,11 @@ not pursue 4.1.x backports.
 
 Master-snapshot validation is **done** (`tools/master-probe/`, `scala-cli run tools/master-probe`
 from the repo root). On 2026-11-28 the stock nightly `5.0.0-20261127.012411-103` (which carries both
-fixes, nothing applied) ran a Scala 3 driver end to end. Both drop-in forms matched the 4.1.2
-goldens there, structurally and byte for byte (128/128), and passed typed workloads: groupByKey,
-joinWith, parquet. Both files also compile on master with only the package renamed. Master drifted
+fixes, nothing applied) ran a Scala 3 driver end to end. Both drop-in forms matched goldens written by
+*master's own* reflective `encoderFor` (`tools/master-goldens`, same commit), structurally and byte
+for byte (134/134), and passed typed workloads: groupByKey, joinWith, parquet. Master's `encoderFor`
+agrees with 4.1.2's except `LocalTimeEncoder(6)`. The sbt build stays on 4.1.2 on purpose
+(benchmark baseline; the wall patch reproduces the shipped version). Both files also compile on master with only the package renamed. Master drifted
 once: `LocalTimeEncoder` became a case class. Both drop-ins now get that leaf via
 `JavaTypeInference.encoderFor(classOf[LocalTime])`, so they compile unchanged on 4.1.2 and master.
 The probe compiles the real files plus the shared test corpus (`ParityCorpus.scala`,

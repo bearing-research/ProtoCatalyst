@@ -6,6 +6,7 @@ import scala.deriving.Mirror
 
 import org.apache.spark.sql.catalyst.encoders.{AgnosticEncoder, ExpressionEncoder}
 import org.apache.spark.sql.catalyst.expressions.UnsafeRow
+import org.apache.spark.sql.internal.SQLConf
 
 import protocatalyst.encoder.spark.AgnosticDerivation.{deriveAgnosticEncoder as mirror, given}
 import protocatalyst.encoder.spark.QuotedAgnosticDerivation.deriveAgnosticEncoder as quoted
@@ -116,26 +117,39 @@ object ParitySamples:
       "NestedColls",
       NestedColls(Seq(Seq(1, 2), Seq()), Some(None), Map("k" -> Seq(a)), Some(Seq(a)))
     ),
+    both("Timed", Timed(1, java.time.LocalTime.of(12, 34, 56, 789000000))),
     quotedOnly("ScalaEnum", ScalaEnum(Level.High)),
     quotedOnly("ValueClass", ValueClass(1, Meters(2.5)))
   )
 
   val byName: Map[String, Sample] = all.map(s => s.name -> s).toMap
 
+  /** Spark gates building a TIME serializer/deserializer on `spark.sql.timeType.enabled` (internal,
+    * off by default outside Spark's own tests), as the golden generator does. Sets it on the
+    * current conf for the duration of `f`.
+    */
+  private def withTimeType[A](f: => A): A =
+    val conf = SQLConf.get
+    val key = "spark.sql.timeType.enabled"
+    val old = conf.getConfString(key, null)
+    conf.setConfString(key, "true")
+    try f
+    finally if old == null then conf.unsetConf(key) else conf.setConfString(key, old)
+
   /** Hex of the `UnsafeRow` Spark's own serializer writes for `v` through `enc`. */
-  def rowHex(enc: AgnosticEncoder[?], v: Any): String =
+  def rowHex(enc: AgnosticEncoder[?], v: Any): String = withTimeType:
     val e = ExpressionEncoder(enc.asInstanceOf[AgnosticEncoder[Any]])
     e.createSerializer()(v).asInstanceOf[UnsafeRow].getBytes.map(b => f"$b%02x").mkString
 
   /** Serialize, deserialize, serialize again: the second row's hex (a round-trip check that needs
     * no `equals` on arrays).
     */
-  def roundTripHex(enc: AgnosticEncoder[?], v: Any): String =
+  def roundTripHex(enc: AgnosticEncoder[?], v: Any): String = withTimeType:
     val e = ExpressionEncoder(enc.asInstanceOf[AgnosticEncoder[Any]]).resolveAndBind()
     val back = e.createDeserializer()(e.createSerializer()(v).copy())
     rowHex(enc, back)
 
-  def rowGolden(name: String): String =
-    val path = Paths.get("encoder-spark/src/test/resources/agnostic-parity/rows", s"$name.row")
+  def rowGolden(name: String, root: String = ParityGoldens.spark412): String =
+    val path = Paths.get(root, "rows", s"$name.row")
     require(Files.exists(path), s"Missing $path — regenerate with AgnosticParityFixtures")
     new String(Files.readAllBytes(path)).trim

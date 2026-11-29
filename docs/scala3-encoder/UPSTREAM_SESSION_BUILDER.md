@@ -122,7 +122,8 @@ What follows from targeting master:
   from master.
 - **Re-run unqualified (2026-11-28):** the stock nightly `5.0.0-20261127.012411-103` carries both
   fixes. With nothing applied:
-  - both drop-in forms match the whole parity corpus, structurally and byte for byte (128 checks);
+  - both drop-in forms match the goldens master's own reflective `encoderFor` writes, structurally
+    and byte for byte (134 checks);
   - `groupByKey`, `joinWith` and parquet round-trips work.
 
   One encoder-API drift was found and absorbed (`LocalTimeEncoder` became a case class). Details:

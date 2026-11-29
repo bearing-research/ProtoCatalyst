@@ -9,11 +9,15 @@ would take (REPORT §11b/§11c) against master's encoder API, from a Scala 3 pro
 ## Result (2026-11-28, nightly `5.0.0-20261127.012411-103`, nothing applied)
 
 The nightly carries both upstream fixes ([SPARK-57548] lazy `universe`, [SPARK-58169]
-`getCompanionObject`; checked with `javap`), so this is **stock master**:
+`getCompanionObject`; checked with `javap`), so this is **stock master**. The goldens are
+**master's own**: written by its reflective `encoderFor` from the same commit
+([`tools/master-goldens`](../master-goldens/README.md)).
 
 ```
 PROBE spark-sql on classpath: package org.apache.spark.sql, Spark Project SQL API, version 5.0
-PROBE parity: 23 samples, 128 checks, 0 failed []
+PROBE running master d1286ba2c169696d6b55efa12055561773d22cf9 (2026-11-27T01:26:03Z)
+PROBE goldens from    d1286ba2c169696d6b55efa12055561773d22cf9 (2026-11-27T01:26:03Z)
+PROBE parity: 24 samples, 134 checks, 0 failed []
 PROBE SparkSession OK: 5.0.0-SNAPSHOT (org.apache.spark.sql.classic.SparkSession)
 PROBE typed workloads (filter/map, groupByKey, joinWith, nested, enum, parquet) done
 PROBE RESULT: SCALA 3 DRIVER WORKS END-TO-END, NO PATCH
@@ -21,18 +25,24 @@ PROBE RESULT: SCALA 3 DRIVER WORKS END-TO-END, NO PATCH
 
 What is checked, for **both** drop-in forms:
 
-1. **Parity with Spark 4.1.2's reflective goldens, on master.** Every `ParitySamples` entry (the
-   whole §8 + §11c corpus, 23 samples) is checked three ways:
+1. **Parity with Spark master's reflective `encoderFor`, on master.** Every `ParitySamples` entry
+   (the whole §8 + §11c corpus plus `Timed`, 24 samples) is checked three ways against
+   `agnostic-parity-master/`:
    - the structural dump equals the `*.agnostic` golden;
    - the `UnsafeRow` that master's serializer writes equals the `rows/*.row` golden byte for byte;
    - deserialize → reserialize gives the same bytes again.
 
-   In total: 128 checks, 0 failures. Master's serializer writes the same bytes from these encoders
-   as 4.1.2's reflective `encoderFor` did.
+   In total: 134 checks, 0 failures.
+
+   **Control:** pointed at the 4.1.2 set instead
+   (`scala-cli run tools/master-probe -- encoder-spark/src/test/resources/agnostic-parity`), exactly
+   two checks fail: `mirror Timed structure` and `quoted Timed structure`. That is the `LocalTime`
+   drift, so the probe sees the difference between the two sets.
 2. **Scala-3-only shapes:** a Scala 3 enum field and a sealed family of case objects round-trip.
-3. **`LocalTime`:** the derived leaf *is* master's `DEFAULT_LOCAL_TIME_ENCODER`, and it round-trips
-   (with `spark.sql.timeType.enabled`, an internal flag that is off by default outside Spark's own
-   tests).
+3. **`LocalTime`:** the derived leaf *is* master's `DEFAULT_LOCAL_TIME_ENCODER` (object equality,
+   not only the same rendering), and a `Dataset` of it round-trips. TIME needs
+   `spark.sql.timeType.enabled`, an internal flag that is off by default outside Spark's own tests;
+   the probe and the golden generator both turn it on.
 4. **A stock `SparkSession.builder()`** returns a Classic session.
 5. **Typed `Dataset` workloads**, once per form: `filter`/`map`, `groupByKey`/`mapGroups`,
    `joinWith`, a nested case class with `Seq`/`Map`/`Option` of case classes, an enum field, and a
@@ -55,10 +65,9 @@ test-side dump had the same kind of drift (`CharEncoder`/`VarcharEncoder` now ca
 
 - Spark Connect, UDFs, streaming and the SQL surface are not exercised; only `sql`, `catalyst`,
   `sql-api` and `common-utils` are.
-- The goldens are 4.1.2's. Master's own `encoderFor` cannot be called from Scala 3 (it needs a
-  `TypeTag`), so "matches master's reflective encoder" is inferred, not measured: the same bytes come
-  out of master's serializer, and master's `ScalaReflection` dispatch for these types is unchanged
-  apart from `LocalTime`.
+- The probe prints both commits. When the nightly has moved past the commit that wrote the goldens,
+  a parity failure can be master drift, not a derivation bug. Regenerate with
+  `tools/master-goldens` and let `MasterGoldenDriftSpec` say what changed.
 
 ## Earlier result (2026-08-23, snapshot `5.0.0-20260823.002322-57`)
 
@@ -80,6 +89,10 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21
 
 # From the repository root: the goldens are read by repo-relative path.
 scala-cli run tools/master-probe
+
+# After the nightly moves: regenerate master's goldens first, then check what drifted.
+scala-cli run tools/master-goldens -- encoder-spark/src/test/resources/agnostic-parity-master
+sbt 'encoderSpark/testOnly *MasterGoldenDriftSpec'
 
 # Optional: is the nightly new enough? (prints getCompanionObject when SPARK-58169 is in)
 cs fetch --repository https://repository.apache.org/content/repositories/snapshots \

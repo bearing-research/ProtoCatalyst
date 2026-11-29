@@ -9,7 +9,8 @@ import scala.reflect.runtime.universe.TypeTag
 import org.apache.spark.sql.catalyst.encoders.{AgnosticEncoder, ExpressionEncoder}
 import org.apache.spark.sql.catalyst.expressions.UnsafeRow
 import org.apache.spark.sql.catalyst.encoders.AgnosticEncoders._
-import org.apache.spark.sql.types.Metadata
+import org.apache.spark.sql.internal.SQLConf
+import org.apache.spark.sql.types.{CharType, Metadata, VarcharType}
 
 /** Generates golden `AgnosticEncoder` structural dumps from Spark's reflective
   * `ScalaReflection.encoderFor` (via `ExpressionEncoder[T]().encoder`). The Scala 3 side
@@ -23,6 +24,9 @@ import org.apache.spark.sql.types.Metadata
   * library classes.
   *
   * Re-run: `sbt 'benchmarkSpark/runMain org.apache.spark.sql.protocatalyst.AgnosticParityFixtures'`
+  * (Spark 4.1.2, into `agnostic-parity/`). The same file, unchanged, generates the Spark-master set
+  * (`agnostic-parity-master/`) through `tools/master-goldens`, so it must compile against both: no
+  * member that exists on only one of them.
   */
 // Top-level (not nested in the object) so Spark derives them with `outerPointerGetter = None`,
 // matching the Scala 3 spec. Structural mirrors of the spec's case classes.
@@ -38,6 +42,7 @@ case class Boxed(
     l: java.lang.Long,
     f: java.lang.Float,
     d: java.lang.Double)
+case class Timed(id: Int, at: java.time.LocalTime)
 case class Scalars(
     s: String,
     bin: Array[Byte],
@@ -135,14 +140,19 @@ object AgnosticParityFixtures {
     case e: LocalDateEncoder    => "LocalDate(len=" + e.lenientSerialization + ")"
     case e: TimestampEncoder    => "Timestamp(len=" + e.lenientSerialization + ")"
     case e: InstantEncoder      => "Instant(len=" + e.lenientSerialization + ")"
-    case c: CharEncoder         => "Char(" + c.length + ")"
-    case v: VarcharEncoder      => "Varchar(" + v.length + ")"
+    // Via the data type: master replaced the `length` member with a `dt` (4.1.2 has both).
+    case c: CharEncoder         => "Char(" + c.dataType.asInstanceOf[CharType].length + ")"
+    case v: VarcharEncoder      => "Varchar(" + v.dataType.asInstanceOf[VarcharType].length + ")"
     case j: JavaEnumEncoder[_]  => "JavaEnum[" + cname(j.clsTag.runtimeClass) + "]"
     case s: ScalaEnumEncoder[_, _] =>
       "ScalaEnum[" + cname(s.parent) + "," + cname(s.clsTag.runtimeClass) + "]"
     case t: TransformingEncoder[_, _] =>
       "Transforming[" + cname(t.clsTag.runtimeClass) + "," + canonical(t.transformed) + "]"
     case u: UDTEncoder[_]       => "UDT[" + u.udt.getClass.getSimpleName + "]"
+    // A parametric leaf not matched above renders its parameters: `LocalTimeEncoder` is a case
+    // object on 4.1.2 but `LocalTimeEncoder(precision)` on master.
+    case leaf: Product if leaf.productArity > 0 =>
+      leaf.getClass.getSimpleName + leaf.productIterator.mkString("(", ",", ")")
     case leaf                   => leaf.getClass.getSimpleName.stripSuffix("$")
   }
 
@@ -196,6 +206,7 @@ object AgnosticParityFixtures {
     w("JavaEnums", rowHex(JavaEnums(java.time.DayOfWeek.FRIDAY, java.util.concurrent.TimeUnit.SECONDS)))
     w("ScalaEnum", rowHex(ScalaEnum(Level.High)))
     w("ValueClass", rowHex(ValueClass(1, Meters(2.5))))
+    w("Timed", rowHex(Timed(1, java.time.LocalTime.of(12, 34, 56, 789000000))))
     w("NestedColls", rowHex(NestedColls(Seq(Seq(1, 2), Seq()), Some(None), Map("k" -> Seq(a)),
       Some(Seq(a)))))
   }
@@ -209,10 +220,23 @@ object AgnosticParityFixtures {
     println(s"Wrote ${f.getPath}: ${dump.take(160)}")
   }
 
+  /** The Spark build the goldens came from (`spark-version-info.properties`, in common-utils). */
+  private def sparkBuild(): String = {
+    val props = new java.util.Properties()
+    val in = classOf[SQLConf].getClassLoader.getResourceAsStream("spark-version-info.properties")
+    try props.load(in)
+    finally in.close()
+    Seq("version", "revision", "branch", "date").map(k => s"$k=${props.getProperty(k)}").mkString("\n")
+  }
+
   def main(args: Array[String]): Unit = {
     val outDir =
       if (args.nonEmpty) new File(args(0))
       else new File("encoder-spark/src/test/resources/agnostic-parity")
+    // TIME is gated (internal conf, off by default outside Spark's own tests) when its serializer
+    // is built. No session here, so this is the thread's fallback conf.
+    SQLConf.get.setConfString("spark.sql.timeType.enabled", "true")
+    write(outDir, "SPARK_BUILD", sparkBuild(), "txt")
     write(outDir, "Person", canonical(ExpressionEncoder[Person]().encoder))
     write(outDir, "Primitives", canonical(ExpressionEncoder[Primitives]().encoder))
     write(outDir, "Boxed", canonical(ExpressionEncoder[Boxed]().encoder))
@@ -234,6 +258,7 @@ object AgnosticParityFixtures {
     write(outDir, "ScalaEnum", canonical(ExpressionEncoder[ScalaEnum]().encoder))
     write(outDir, "ValueClass", canonical(ExpressionEncoder[ValueClass]().encoder))
     write(outDir, "NestedColls", canonical(ExpressionEncoder[NestedColls]().encoder))
+    write(outDir, "Timed", canonical(ExpressionEncoder[Timed]().encoder))
     writeRows(new File(outDir, "rows"))
     println("Done.")
   }

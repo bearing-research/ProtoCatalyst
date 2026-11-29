@@ -32,10 +32,10 @@ import protocatalyst.encoder.spark.QuotedAgnosticDerivation.deriveAgnosticEncode
 
 case class Row3(id: Int, name: String, amount: Long, price: BigDecimal, day: java.time.LocalDate)
 case class Tag(name: String, label: String)
-case class Clock(id: Int, at: java.time.LocalTime)
 
 /** Does a Scala 3 driver work against Spark master (5.0.0-SNAPSHOT) with NO local patch, and do both
-  * drop-in derivations still match Spark 4.1.2's reflective goldens there?
+  * drop-in derivations match the goldens Spark *master's* own reflective `encoderFor` produced
+  * (`agnostic-parity-master/`, written by `tools/master-goldens`)?
   *
   * Run from the repository root (the goldens are read by repo-relative path):
   * `scala-cli run tools/master-probe`. The derivation files and the parity corpus are compiled from
@@ -52,21 +52,36 @@ object MasterProbe:
           false
     if !passed then failures ::= what
 
+  /** The running Spark build, from the same `spark-version-info.properties` the goldens record. */
+  private def runtimeBuild(): Map[String, String] =
+    val props = new java.util.Properties()
+    val in = classOf[SparkSession].getClassLoader.getResourceAsStream("spark-version-info.properties")
+    try props.load(in)
+    finally in.close()
+    props.stringPropertyNames.toArray.map(_.toString).map(k => k -> props.getProperty(k)).toMap
+
   def main(args: Array[String]): Unit =
     println(s"PROBE spark-sql on classpath: ${classOf[SparkSession].getPackage}")
+    // Optional argument: another golden set (e.g. `ParityGoldens.spark412`, as a control).
+    val root = args.headOption.getOrElse(ParityGoldens.master)
+    val (ran, gold) = (runtimeBuild(), ParityGoldens.build(root))
+    println(s"PROBE running master ${ran("revision")} (${ran("date")})")
+    println(s"PROBE goldens from    ${gold("revision")} (${gold("date")})")
+    if ran("revision") != gold("revision") then
+      println("PROBE   (different commits: a parity failure may be master drift; regenerate goldens)")
 
     // Step 1 — parity on master, no session: for every corpus sample and every drop-in form that
     // derives it, the structural dump, the UnsafeRow bytes, and a deserialize→reserialize round
-    // trip must equal the goldens Spark 4.1.2's reflective encoderFor produced.
+    // trip must equal the goldens Spark master's reflective encoderFor produced.
     var checks = 0
     for s <- ParitySamples.all; (form, enc) <- s.encoders do
       s.structuralGolden.foreach: g =>
         checks += 1
         check(s"$form ${s.name} structure")(
-          ParityCanonical.canonical(enc) == ParityCanonical.golden(g)
+          ParityCanonical.canonical(enc) == ParityCanonical.golden(g, root)
         )
       checks += 2
-      val golden = ParitySamples.rowGolden(s.name)
+      val golden = ParitySamples.rowGolden(s.name, root)
       check(s"$form ${s.name} bytes")(ParitySamples.rowHex(enc, s.value) == golden)
       check(s"$form ${s.name} round-trip")(ParitySamples.roundTripHex(enc, s.value) == golden)
     println(
@@ -83,10 +98,10 @@ object MasterProbe:
     for (form, enc) <- List("mirror" -> mirror[Card], "quoted" -> quoted[Card]) do
       check(s"$form Card round-trip")(rt(enc, Card(10, Spades)) == Card(10, Spades))
 
-    // LocalTime: both forms must emit master's own default leaf (`DEFAULT_LOCAL_TIME_ENCODER`, a
-    // `LocalTimeEncoder(precision)` there; a case object on 4.1.2). Executed in step 3.
-    val clocks = List("mirror" -> mirror[Clock], "quoted" -> quoted[Clock])
-    for (form, enc) <- clocks do
+    // LocalTime (`Timed`, in the corpus above) must be master's own default leaf object, not only
+    // render like it.
+    val timed = List("mirror" -> mirror[Timed], "quoted" -> quoted[Timed])
+    for (form, enc) <- timed do
       check(s"$form LocalTime leaf = DEFAULT_LOCAL_TIME_ENCODER")(
         enc.asInstanceOf[AgnosticEncoders.ProductEncoder[?]].fields(1).enc ==
           AgnosticEncoders.DEFAULT_LOCAL_TIME_ENCODER
@@ -155,11 +170,10 @@ object MasterProbe:
         val back = spark.read.parquet(path).as[Row3].collect().sortBy(_.id).toList
         check(s"$form parquet write/read")(back == rows.toList)
 
-      val clock = Clock(1, java.time.LocalTime.of(12, 34, 56, 789000000))
-      for (form, enc) <- clocks do
-        check(s"$form LocalTime round-trip")(rt(enc, clock) == clock)
-        given Encoder[Clock] = ExpressionEncoder(enc)
-        check(s"$form LocalTime Dataset")(spark.createDataset(Seq(clock)).collect().toList == List(clock))
+      val t = ParitySamples.byName("Timed").value.asInstanceOf[Timed]
+      for (form, enc) <- timed do
+        given Encoder[Timed] = ExpressionEncoder(enc)
+        check(s"$form LocalTime Dataset")(spark.createDataset(Seq(t)).collect().toList == List(t))
 
       workload("mirror")(
         mirror[Row3],

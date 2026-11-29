@@ -79,6 +79,8 @@ class QuotedAgnosticDerivationSpec extends FunSuite:
     check(quoted[ValueClass], "ValueClass")
   test("audit parity: NestedColls"):
     check(quoted[NestedColls], "NestedColls")
+  test("audit parity: Timed (LocalTime)"):
+    check(quoted[Timed], "Timed")
 
   // Leaf details the canonical dump abbreviates.
   test("Enumeration encoder carries the owning object's class, as Spark's does"):

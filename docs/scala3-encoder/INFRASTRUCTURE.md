@@ -114,6 +114,21 @@ asserted on the 3 side:
   `scala.quoted` alternative and the audit of the `Mirror` form (REPORT §11c).
 - `encoder-spark` (3) — `RowBytesParitySpec` serializes the same values through each derived encoder
   and asserts byte-identical `UnsafeRow`s against `rows/*.row`.
+- **A second golden set from Spark master.** `tools/master-goldens` (scala-cli, Scala 2.13.18)
+  compiles the same `AgnosticParityFixtures.scala` against the latest `5.0.0-SNAPSHOT` and writes
+  `agnostic-parity-master/`. Each set records its Spark commit in `SPARK_BUILD.txt`.
+  `MasterGoldenDriftSpec` fails on any difference between the two sets that is not listed with its
+  cause; today that is only `Timed` (`LocalTimeEncoder(6)` on master). `tools/master-probe` checks
+  both drop-in forms against the master set on master.
+
+**Why the build stays on 4.1.2.** The project targets master, but the sbt build pins the release on
+purpose:
+- the benchmarks need a reproducible, citable baseline that people actually run;
+- `spark-reflection-patch` and the wall tests reproduce walls that exist only in the shipped
+  version.
+
+Master is covered by the two scala-cli tools, so the generator must keep compiling against both:
+only members that exist in both versions.
 
 The user case class lives in different packages on each side, so the canonical dump compares
 `ClassTag`s by *simple* name. This is the same cross-compile fixture pattern the Arrow wire-format
@@ -201,9 +216,14 @@ After adding a type to the corpus (both `AgnosticParityFixtures` on 2.13 and the
 
 ```bash
 sbt 'benchmarkSpark/runMain org.apache.spark.sql.protocatalyst.AgnosticParityFixtures'
-sbt 'encoderSpark/testOnly *AgnosticEncoderBridgeSpec *AgnosticDerivationSpec *QuotedAgnosticDerivationSpec *RowBytesParitySpec'
+scala-cli run tools/master-goldens -- encoder-spark/src/test/resources/agnostic-parity-master
+sbt 'encoderSpark/testOnly *AgnosticEncoderBridgeSpec *AgnosticDerivationSpec *QuotedAgnosticDerivationSpec *RowBytesParitySpec *MasterGoldenDriftSpec'
 sbt dropInGuard/compile    # the drop-in files still compile under Spark's package, Spark-only classpath
+scala-cli run tools/master-probe    # both forms on master, against master's goldens
 ```
+
+New corpus types go in `ParityCorpus.scala` and `ParitySamples.scala`, which `tools/master-probe`
+compiles too.
 
 ### 4.4 Use the bridge from code
 

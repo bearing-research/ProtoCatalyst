@@ -915,7 +915,7 @@ byte goldens) found gaps in the `Mirror` form. Most were fixed:
   outer pointer; digit-led field names are accepted; and a recursive type is rejected with a generic
   message. A `Mirror` cannot see annotations, type prefixes or value-class underlying fields, so
   these need a type walk.
-- **The quoted form** matches all 21 structural and all 23 byte goldens, round-trips through Spark's
+- **The quoted form** matches all 22 structural and all 24 byte goldens, round-trips through Spark's
   real ser/deser, and reports Spark's own run-time rejections at compile time with the walked type
   path.
 
@@ -930,12 +930,15 @@ looks, its failures are Spark's, and it costs less on both axes. Full audit, tab
 **Both forms hold on Spark master.** The stock nightly `5.0.0-20261127.012411-103` carries
 [SPARK-57548] and [SPARK-58169], with no ProtoCatalyst patch. On it:
 - both files compile under Spark's package with `-Werror`;
-- both match every 4.1.2 golden through master's serializer, structurally and byte for byte
-  (128/128);
+- both match the goldens written by **master's own** reflective `encoderFor` (same commit),
+  structurally and byte for byte (134/134);
 - both drive typed `groupByKey`, `joinWith` and parquet workloads from a Scala 3 process.
 
-Master's one encoder-API change on this path (`LocalTimeEncoder` is now a case class) was absorbed
-without forking the files ([`tools/master-probe/`](../../tools/master-probe/README.md)).
+Master's reflective `encoderFor` itself agrees with 4.1.2's on every corpus type: identical bytes
+for all 24, and identical structure except `LocalTime`, which is now `LocalTimeEncoder(6)`
+([`tools/master-goldens/`](../../tools/master-goldens/README.md)). That one encoder-API change was
+absorbed without forking the files ([`tools/master-probe/`](../../tools/master-probe/README.md)).
+`MasterGoldenDriftSpec` fails on any further difference between the two golden sets.
 
 ## §12. What this unlocks — and what it doesn't
 

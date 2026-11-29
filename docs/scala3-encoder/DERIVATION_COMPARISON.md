@@ -107,7 +107,7 @@ Every corpus type round-trips through Spark's real serializer and deserializer. 
 It emits only the `AgnosticEncoder` constructor tree. At run time it allocates the same nodes A
 does, and no type analysis is left.
 
-**Parity:** all 21 structural goldens and all 23 byte goldens.
+**Parity:** all 22 structural goldens and all 24 byte goldens.
 
 **Spark's run-time rejections at compile time, with Spark's error class and `WalkedTypePath`:**
 ```
@@ -225,8 +225,8 @@ is the M1's order of magnitude. On this machine every form costs under 10 ms per
 
 | | A — Mirror | B — quoted |
 |---|---|---|
-| Spark parity, 21 structural goldens | 19 / 21 (`Enumeration`, value-class fields compile-rejected) | ✅ 21 / 21 |
-| Spark parity, `UnsafeRow` bytes | ✅ every type it derives (21 / 23) | ✅ 23 / 23 |
+| Spark parity, 22 structural goldens | 20 / 22 (`Enumeration`, value-class fields compile-rejected) | ✅ 22 / 22 |
+| Spark parity, `UnsafeRow` bytes | ✅ every type it derives (22 / 24) | ✅ 24 / 24 |
 | Silent divergences from Spark (§1b) | 3 (UDT schema, no outer pointer, digit-led field names) | 0 known (2 documented deviations, §2) |
 | Error messages | generic, no type/path (keyword field names: Spark's error class + name) | Spark's error class + `WalkedTypePath` |
 | Spark's run-time rejections at compile time | data-carrying ADT, keyword field names | ADT, cycles, all invalid field names, unsupported types |
@@ -263,7 +263,8 @@ documented simpler alternative.**
 **On Spark master:** both forms were checked against the stock nightly `5.0.0-20261127.012411-103`
 (`tools/master-probe/`).
 - Both compile under Spark's package name.
-- Both match all of the 4.1.2 goldens there, structurally and byte for byte (128 checks).
+- Both match the goldens master's own reflective `encoderFor` writes (`tools/master-goldens`),
+  structurally and byte for byte (134 checks). Those agree with 4.1.2's except `LocalTime`.
 - Both pass typed `Dataset` workloads: groupByKey, joinWith, parquet.
 
 The only API drift was `LocalTimeEncoder`, which became a case class on master. Both files now get
@@ -274,7 +275,9 @@ that leaf through `JavaTypeInference`, so they compile unchanged on 4.1.2 and on
 ## Reproduce
 
 ```bash
-sbt 'benchmarkSpark/runMain org.apache.spark.sql.protocatalyst.AgnosticParityFixtures'   # goldens (structural + rows/)
+sbt 'benchmarkSpark/runMain org.apache.spark.sql.protocatalyst.AgnosticParityFixtures'   # 4.1.2 goldens (structural + rows/)
+scala-cli run tools/master-goldens -- encoder-spark/src/test/resources/agnostic-parity-master  # master goldens
+scala-cli run tools/master-probe                    # both forms on Spark master, against master's goldens
 sbt 'encoderSpark/testOnly *QuotedAgnosticDerivationSpec *MirrorDerivationAuditSpec *AgnosticDerivationSpec *RowBytesParitySpec'
 sbt dropInGuard/compile
 scripts/derivation-bench-pod.sh <repo> <out>      # the whole benchmark sequence (§3), on a quiet Linux box

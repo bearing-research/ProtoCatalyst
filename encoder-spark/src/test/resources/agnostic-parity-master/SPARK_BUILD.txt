@@ -1,0 +1,4 @@
+version=5.0.0-SNAPSHOT
+revision=d1286ba2c169696d6b55efa12055561773d22cf9
+branch=master
+date=2026-11-27T01:26:03Z

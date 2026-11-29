@@ -37,6 +37,8 @@ class MirrorDerivationAuditSpec extends FunSuite:
     assertEquals(canonical(deriveAgnosticEncoder[SparkLeaves]), golden("SparkLeaves"))
   test("parity: Java enums (JavaEnumEncoder)"):
     assertEquals(canonical(deriveAgnosticEncoder[JavaEnums]), golden("JavaEnums"))
+  test("parity: Timed (LocalTime)"):
+    assertEquals(canonical(deriveAgnosticEncoder[Timed]), golden("Timed"))
 
   test("round-trip: collection subtypes rebuild as their own classes"):
     val v = MoreColls(
