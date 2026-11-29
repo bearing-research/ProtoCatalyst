@@ -22,7 +22,7 @@ final case class Sample(name: String, value: Any, encoders: List[(String, Agnost
 /** The values `AgnosticParityFixtures.writeRows` serializes on Scala 2.13, verbatim, with every
   * drop-in derivation that supports each type: the Mirror form (`mirror`) and the `scala.quoted`
   * form (`quoted`). Shared by `RowBytesParitySpec` and `tools/master-probe`, so the probe checks
-  * Spark master against exactly what the 4.1.2 suite checks.
+  * Spark master against exactly what the sbt suite checks on the release.
   */
 object ParitySamples:
 
@@ -149,7 +149,7 @@ object ParitySamples:
     val back = e.createDeserializer()(e.createSerializer()(v).copy())
     rowHex(enc, back)
 
-  def rowGolden(name: String, root: String = ParityGoldens.spark412): String =
+  def rowGolden(name: String, root: String = ParityGoldens.release): String =
     val path = Paths.get(root, "rows", s"$name.row")
     require(Files.exists(path), s"Missing $path — regenerate with AgnosticParityFixtures")
     new String(Files.readAllBytes(path)).trim

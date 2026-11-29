@@ -13,10 +13,10 @@ import protocatalyst.encoder.spark.tpch.Schemas
   * same queries** as `benchmark-spark/.../QueryColdStartBaseline`, but every `Encoder[T]` comes from
   * compile-time derivation (`deriveAgnosticEncoder`) instead of `ScalaReflection.encoderFor`.
   *
-  * This runs from a **Scala 3** process against stock Spark 4.1.2, which is only possible with
-  * `spark-reflection-patch` on the classpath — it clears both walls: `ScalaReflection`'s eager
-  * runtime universe (REPORT §3) and `SparkSession.builder()`'s reflective companion lookup
-  * (`SparkSessionWallSpec`). The driver script puts it there.
+  * This runs from a **Scala 3** process against stock Spark. Since 4.3.0 that needs no patch: both
+  * walls — `ScalaReflection`'s eager runtime universe (REPORT §3, SPARK-57548) and
+  * `SparkSession.builder()`'s reflective companion lookup (`SparkSessionWallSpec`, SPARK-58169) —
+  * are fixed upstream.
   *
   * The two halves differ in exactly one thing — where the encoder comes from. Everything downstream
   * (`ExpressionEncoder`, ser/deser codegen, Catalyst, execution) is Spark's own, unmodified, so the

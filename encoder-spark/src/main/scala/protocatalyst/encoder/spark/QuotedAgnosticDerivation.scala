@@ -6,7 +6,7 @@ import scala.quoted.*
 import scala.reflect.{ClassTag, NameTransformer}
 
 import org.apache.spark.sql.Row
-import org.apache.spark.sql.catalyst.{DefinedByConstructorParams, JavaTypeInference}
+import org.apache.spark.sql.catalyst.DefinedByConstructorParams
 import org.apache.spark.sql.catalyst.encoders.{AgnosticEncoder, Codec, OuterScopes}
 import org.apache.spark.sql.catalyst.encoders.AgnosticEncoders.*
 import org.apache.spark.sql.types.{
@@ -113,7 +113,7 @@ object QuotedAgnosticDerivation:
       TypeRepr.of[java.sql.Timestamp] -> any('{ STRICT_TIMESTAMP_ENCODER }),
       TypeRepr.of[java.time.Instant] -> any('{ STRICT_INSTANT_ENCODER }),
       TypeRepr.of[java.time.LocalDateTime] -> any('{ LocalDateTimeEncoder }),
-      TypeRepr.of[java.time.LocalTime] -> any('{ localTimeEncoder }),
+      TypeRepr.of[java.time.LocalTime] -> any('{ DEFAULT_LOCAL_TIME_ENCODER }),
       TypeRepr.of[VariantVal] -> any('{ VariantEncoder }),
       TypeRepr.of[Geography] -> any('{ DEFAULT_GEOGRAPHY_ENCODER }),
       TypeRepr.of[Geometry] -> any('{ DEFAULT_GEOMETRY_ENCODER }),
@@ -294,12 +294,6 @@ object QuotedAgnosticDerivation:
   // === Run-time support called by the generated code. Public only because macro expansions are
   // inlined at the user's call site; not API. ===
 
-  /** Spark's own `LocalTime` leaf, looked up by class: `LocalTimeEncoder` on 4.1.x,
-    * `DEFAULT_LOCAL_TIME_ENCODER` (`LocalTimeEncoder(precision)`) on master. A `Class` match, not
-    * Scala reflection; it keeps this file source-compatible with both.
-    */
-  val localTimeEncoder: AgnosticEncoder[java.time.LocalTime] =
-    JavaTypeInference.encoderFor(classOf[java.time.LocalTime])
   val uuidEncoder: AgnosticEncoder[java.util.UUID] =
     stringBacked(ClassTag(classOf[java.util.UUID]), _.toString, java.util.UUID.fromString)
   val offsetDateTimeEncoder: AgnosticEncoder[java.time.OffsetDateTime] =

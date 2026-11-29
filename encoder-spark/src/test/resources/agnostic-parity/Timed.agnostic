@@ -1,1 +1,1 @@
-Product[Timed](id:PrimitiveIntEncoder!,at:LocalTimeEncoder?)
+Product[Timed](id:PrimitiveIntEncoder!,at:LocalTimeEncoder(6)?)

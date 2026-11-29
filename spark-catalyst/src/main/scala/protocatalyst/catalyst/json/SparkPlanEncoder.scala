@@ -142,7 +142,7 @@ object SparkPlanEncoder {
       case w: UnresolvedWith =>
         Json.obj(
           "$type" -> Json.fromString("With"),
-          "cteRelations" -> Json.arr(w.cteRelations.map { case (name, sub) =>
+          "cteRelations" -> Json.arr(w.cteRelations.map { case (name, sub, _) =>
             Json.arr(Json.fromString(name), encode(sub.child))
           }: _*),
           "recursive" -> Json.fromBoolean(false),
@@ -410,10 +410,10 @@ object SparkPlanEncoder {
       case Abs(child, _) =>
         encodeUnary("Abs", child)
 
-      case Ceil(child) =>
+      case Ceil(child, _) =>
         encodeUnary("Ceil", child)
 
-      case Floor(child) =>
+      case Floor(child, _) =>
         encodeUnary("Floor", child)
 
       case Round(child, scale, _) =>

@@ -120,7 +120,8 @@ object ArrowIpcParityFixtures {
   // Temporal: 1 row with fixed instants. Timestamp is built from a UTC Instant rather than
   // `Timestamp.valueOf("2026-05-28 15:00:00")` because the valueOf overload parses in the JVM's
   // default timezone — fixtures generated in PDT then fail when the spec runs under UTC.
-  // Note: LocalTime is excluded (Spark 4.1.2 rejects TimeType at ExpressionEncoder construction).
+  // Note: LocalTime is excluded (Spark rejects TimeType at ExpressionEncoder construction unless the internal
+  // `spark.sql.timeType.enabled` is set).
   val temporalRecords: List[Temporal] = List(
     Temporal(
       d = LocalDate.of(2026, 5, 28),

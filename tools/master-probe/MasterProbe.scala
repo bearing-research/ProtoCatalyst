@@ -62,7 +62,7 @@ object MasterProbe:
 
   def main(args: Array[String]): Unit =
     println(s"PROBE spark-sql on classpath: ${classOf[SparkSession].getPackage}")
-    // Optional argument: another golden set (e.g. `ParityGoldens.spark412`, as a control).
+    // Optional argument: another golden set (e.g. `ParityGoldens.release`).
     val root = args.headOption.getOrElse(ParityGoldens.master)
     val (ran, gold) = (runtimeBuild(), ParityGoldens.build(root))
     println(s"PROBE running master ${ran("revision")} (${ran("date")})")

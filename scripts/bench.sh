@@ -75,6 +75,8 @@ write_disclosure() {
   os_name="$(uname -s)"
   os_arch="$(uname -m)"
   cores="$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo unknown)"
+spark_version=$(sed -n 's/^val sparkVersion = "\(.*\)"/\1/p' build.sbt)
+scala213_version=$(sed -n 's/^val scala213 = "\(.*\)"/\1/p' build.sbt)
   git_sha="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
   if [[ "${os_name}" == "Darwin" ]]; then
     mem_gb="$(($(sysctl -n hw.memsize) / 1024 / 1024 / 1024))"
@@ -106,9 +108,9 @@ Ground truth:  see "jdkVersion" and "jvm" in each micro-*.json. The
 
 ## Software
 
-Spark:         4.1.2
+Spark:         ${spark_version}
 Scala (S3):    3.8.1 (encoder-spark, benchmarks)
-Scala (S2.13): 2.13.16 (benchmark-spark, spark-catalyst)
+Scala (S2.13): ${scala213_version} (benchmark-spark, spark-catalyst)
 Git SHA:       ${git_sha}
 
 ## JMH parameters
@@ -126,8 +128,8 @@ Measure iter:  ${JMH_MEASURE}
 ## Notes
 
 - Data and tpch-dbgen are not committed; regenerated locally per run.
-- TimeType benchmark deferred — Spark 4.1.2 has LocalTimeEncoder but
-  SerializerBuildHelper throws UNSUPPORTED_TIME_TYPE.
+- TimeType benchmark deferred — Spark has LocalTimeEncoder but its serializer
+  throws UNSUPPORTED_TIME_TYPE unless spark.sql.timeType.enabled (internal) is set.
 - Encoder byte-level parity verified separately in
   encoder-spark/.../UnsafeRowParitySpec.scala.
 

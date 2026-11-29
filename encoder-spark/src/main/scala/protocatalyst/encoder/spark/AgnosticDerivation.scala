@@ -5,7 +5,6 @@ import scala.deriving.Mirror
 import scala.reflect.{ClassTag, classTag}
 
 import org.apache.spark.sql.Row
-import org.apache.spark.sql.catalyst.JavaTypeInference
 import org.apache.spark.sql.catalyst.encoders.{AgnosticEncoder, Codec}
 import org.apache.spark.sql.catalyst.encoders.AgnosticEncoders.*
 import org.apache.spark.sql.types.{Decimal, DecimalType, Geography, Geometry, Metadata}
@@ -224,11 +223,7 @@ object AgnosticDerivation:
   given AgnosticEncoder[java.time.Instant] = InstantEncoder(lenientSerialization = false)
   given AgnosticEncoder[java.sql.Timestamp] = TimestampEncoder(lenientSerialization = false)
   given AgnosticEncoder[java.time.LocalDateTime] = LocalDateTimeEncoder
-  // Spark's own leaf, looked up by class: `LocalTimeEncoder` on 4.1.x, `DEFAULT_LOCAL_TIME_ENCODER`
-  // (`LocalTimeEncoder(precision)`) on master. A `Class` match, not Scala reflection; it keeps this
-  // file source-compatible with both. On master alone this is `DEFAULT_LOCAL_TIME_ENCODER`.
-  given AgnosticEncoder[java.time.LocalTime] =
-    JavaTypeInference.encoderFor(classOf[java.time.LocalTime])
+  given AgnosticEncoder[java.time.LocalTime] = DEFAULT_LOCAL_TIME_ENCODER
   given AgnosticEncoder[java.time.Duration] = DayTimeIntervalEncoder
   given AgnosticEncoder[java.time.Period] = YearMonthIntervalEncoder
 

@@ -9,8 +9,8 @@ import protocatalyst.encoder.spark.AgnosticDerivation.{deriveAgnosticEncoder, gi
 /** The **second** Scala-3 execution wall, and its removal: `SparkSession.builder()` itself.
   *
   * `ScalaReflection` (REPORT §3) is the wall the encoder path hits. This one sits upstream of it and
-  * hits sooner — before any encoder exists. `org.apache.spark.sql.SparkSession` (sql-api 4.1.2) resolves
-  * its implementation companion like this:
+  * hits sooner — before any encoder exists. `org.apache.spark.sql.SparkSession` (sql-api, through
+  * 4.1.x and 4.2.x) resolves its implementation companion like this:
   * {{{
   *   private[this] def lookupCompanion(name: String): SparkSessionCompanion = {
   *     val cls = SparkClassUtils.classForName(name)
@@ -23,13 +23,14 @@ import protocatalyst.encoder.spark.AgnosticDerivation.{deriveAgnosticEncoder, gi
   * `IllegalStateException("Cannot find a SparkSession implementation on the Classpath.")` — an error
   * message that points at the classpath when the classpath is fine.
   *
-  * With the patched `SparkSession` on the classpath (`spark-reflection-patch`, `lookupCompanion`
-  * reading the companion's static `MODULE$` field instead of building a runtime mirror), the stock
-  * entry point works from Scala 3 and drives a real query end-to-end.
+  * Spark 4.3.0 ships the fix (SPARK-58169: `lookupCompanion` reads the companion's static `MODULE$`
+  * via `SparkClassUtils.getCompanionObject` instead of building a runtime mirror). This spec runs
+  * **stock** 4.3.0 — `spark-reflection-patch` no longer carries a `SparkSession` — and shows the
+  * entry point working from Scala 3 and driving a real query end-to-end.
   */
 class SparkSessionWallSpec extends FunSuite:
 
-  /** The runtime universe is still broken in this JVM — the patch removes Spark's *dependence* on it,
+  /** The runtime universe is still broken in this JVM — the fix removes Spark's *dependence* on it,
     * it does not repair `scala.reflect.runtime`. Informational: if a future Scala 3 fixes #25896 this
     * prints instead of failing, since that would be good news rather than a regression. */
   test("the runtime universe that stock lookupCompanion needs is unusable from Scala 3"):
@@ -66,8 +67,8 @@ class SparkSessionWallSpec extends FunSuite:
       .config("spark.sql.shuffle.partitions", "4")
       .getOrCreate()
     try
-      // Unpatched, construction never gets this far: builder() throws before returning.
-      assertEquals(spark.version, "4.1.2")
+      // Before 4.3.0, construction never gets this far: builder() throws before returning.
+      assertEquals(spark.version, org.apache.spark.SPARK_VERSION)
       assertEquals(spark.getClass.getName, "org.apache.spark.sql.classic.SparkSession")
 
       // And the session is usable: a typed Dataset query whose encoders come from compile-time

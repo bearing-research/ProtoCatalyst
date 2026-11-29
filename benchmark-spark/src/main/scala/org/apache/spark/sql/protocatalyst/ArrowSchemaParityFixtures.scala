@@ -46,8 +46,8 @@ object ArrowSchemaParityFixtures {
       f64: Double)
   case class Strings(s: String, b: Array[Byte])
   case class Decimals(s: BigDecimal, j: java.math.BigDecimal)
-  // NOTE: `LocalTime` (TimeType) is rejected by Spark 4.1.2's `SerializerBuildHelper.createSerializer`
-  // (`[UNSUPPORTED_TIME_TYPE]`) even though `LocalTimeEncoder` exists in the AgnosticEncoder
+  // NOTE: `LocalTime` (TimeType) is rejected by Spark's serializer construction
+  // (`[UNSUPPORTED_TIME_TYPE]`, unless the internal `spark.sql.timeType.enabled` is set) even though `LocalTimeEncoder` exists in the AgnosticEncoder
   // hierarchy. Our macro encoder supports LocalTime as an extension; there is no Spark counterpart
   // to compare against, so it's excluded from the parity surface.
   case class Temporal(

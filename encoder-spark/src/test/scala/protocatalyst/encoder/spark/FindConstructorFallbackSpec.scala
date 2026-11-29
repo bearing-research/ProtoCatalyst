@@ -14,11 +14,12 @@ object Widget:
 
 /** Proves the de-reflected `findConstructor` fallback (Java reflection, no runtime universe).
   *
-  * The 2-line down-payment (lazy `universe`, `NameTransformer.encode`) is enough for ordinary case
-  * classes — they resolve via `findConstructor`'s Java *primary* path and never reach the fallback.
-  * This spec deliberately reaches the fallback to exercise the separate follow-up: with the
-  * companion-`apply` lookup reimplemented on `MethodUtils.getMatchingAccessibleMethod` + `MODULE$`,
-  * the `None` branch resolves cleanly from this Scala 3 process instead of forcing the universe.
+  * The 2-line down-payment (lazy `universe`, `NameTransformer.encode`; stock since Spark 4.3.0,
+  * SPARK-57548) is enough for ordinary case classes — they resolve via `findConstructor`'s Java
+  * *primary* path and never reach the fallback. This spec deliberately reaches the fallback, which
+  * stock 4.3.0 still implements with the runtime universe. With `spark-reflection-patch`'s
+  * companion-`apply` lookup on `MethodUtils.getMatchingAccessibleMethod` + `MODULE$`, the `None`
+  * branch resolves cleanly from this Scala 3 process instead of forcing the universe.
   */
 class FindConstructorFallbackSpec extends FunSuite:
 

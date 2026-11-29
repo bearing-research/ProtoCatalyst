@@ -24,9 +24,9 @@ import org.apache.spark.sql.types.{CharType, Metadata, VarcharType}
   * library classes.
   *
   * Re-run: `sbt 'benchmarkSpark/runMain org.apache.spark.sql.protocatalyst.AgnosticParityFixtures'`
-  * (Spark 4.1.2, into `agnostic-parity/`). The same file, unchanged, generates the Spark-master set
-  * (`agnostic-parity-master/`) through `tools/master-goldens`, so it must compile against both: no
-  * member that exists on only one of them.
+  * (the build's Spark release, into `agnostic-parity/`). The same file, unchanged, generates the
+  * Spark-master set (`agnostic-parity-master/`) through `tools/master-goldens`, so it must compile
+  * against both: no member that exists on only one of them.
   */
 // Top-level (not nested in the object) so Spark derives them with `outerPointerGetter = None`,
 // matching the Scala 3 spec. Structural mirrors of the spec's case classes.
@@ -140,7 +140,7 @@ object AgnosticParityFixtures {
     case e: LocalDateEncoder    => "LocalDate(len=" + e.lenientSerialization + ")"
     case e: TimestampEncoder    => "Timestamp(len=" + e.lenientSerialization + ")"
     case e: InstantEncoder      => "Instant(len=" + e.lenientSerialization + ")"
-    // Via the data type: master replaced the `length` member with a `dt` (4.1.2 has both).
+    // Via the data type: newer Spark replaced the `length` member with a `dt`; both have it.
     case c: CharEncoder         => "Char(" + c.dataType.asInstanceOf[CharType].length + ")"
     case v: VarcharEncoder      => "Varchar(" + v.dataType.asInstanceOf[VarcharType].length + ")"
     case j: JavaEnumEncoder[_]  => "JavaEnum[" + cname(j.clsTag.runtimeClass) + "]"
@@ -149,8 +149,8 @@ object AgnosticParityFixtures {
     case t: TransformingEncoder[_, _] =>
       "Transforming[" + cname(t.clsTag.runtimeClass) + "," + canonical(t.transformed) + "]"
     case u: UDTEncoder[_]       => "UDT[" + u.udt.getClass.getSimpleName + "]"
-    // A parametric leaf not matched above renders its parameters: `LocalTimeEncoder` is a case
-    // object on 4.1.2 but `LocalTimeEncoder(precision)` on master.
+    // A parametric leaf not matched above renders its parameters (`LocalTimeEncoder(precision)`
+    // since Spark 4.3; a case object before).
     case leaf: Product if leaf.productArity > 0 =>
       leaf.getClass.getSimpleName + leaf.productIterator.mkString("(", ",", ")")
     case leaf                   => leaf.getClass.getSimpleName.stripSuffix("$")

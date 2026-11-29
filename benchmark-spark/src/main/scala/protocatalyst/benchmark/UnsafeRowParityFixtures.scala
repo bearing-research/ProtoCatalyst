@@ -137,9 +137,9 @@ object UnsafeRowParityFixtures {
     )
 
     // === WithTime(Int, LocalTime) — DEFERRED ===
-    // Spark 4.1.2 has LocalTimeEncoder + TimeType, but SerializerBuildHelper still throws
-    // UNSUPPORTED_TIME_TYPE when actually building a serializer. Re-enable once Spark closes
-    // SPARK-46934-followup (or whichever ticket lights this up).
+    // Spark has LocalTimeEncoder + TimeType, but building a serializer throws UNSUPPORTED_TIME_TYPE
+    // unless the internal `spark.sql.timeType.enabled` is set (off by default outside Spark's own
+    // tests). Re-enable once TIME is on by default.
 
     println("Done.")
   }

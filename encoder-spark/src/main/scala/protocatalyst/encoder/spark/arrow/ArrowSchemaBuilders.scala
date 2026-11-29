@@ -12,7 +12,7 @@ import org.apache.arrow.vector.types.pojo.{ArrowType, Field, FieldType, Schema}
 
 /** Compile-time emitter of an Arrow [[Schema]] for a Scala 3 case class.
   *
-  * Mirrors Spark 4.1.2's `org.apache.spark.sql.util.ArrowUtils.toArrowSchema(enc.schema,
+  * Mirrors Spark's `org.apache.spark.sql.util.ArrowUtils.toArrowSchema(enc.schema,
   * timeZoneId, errorOnDuplicatedFieldNames=true, largeVarTypes)` so the output is byte-identical
   * to what Spark Connect's `ArrowSerializer[T]` would produce for the same case class.
   *

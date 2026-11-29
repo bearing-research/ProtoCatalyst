@@ -16,40 +16,23 @@
  */
 
 // =============================================================================
-// PROTOCATALYST DEMONSTRATOR PATCH — verbatim copy of Apache Spark 4.1.2's
-// `org.apache.spark.sql.catalyst.ScalaReflection` (sql-api module) with exactly
-// TWO lines changed, to prove the Scala-3 execution wall is removable.
+// PROTOCATALYST PATCH — verbatim copy of Apache Spark 4.3.0's
+// `org.apache.spark.sql.catalyst.ScalaReflection` (sql-api module) with ONE change
+// (search "PROTOCATALYST PATCH"): `findConstructor`'s companion-`apply` fallback
+// uses Java reflection (`MethodUtils.getMatchingAccessibleMethod` + `MODULE$`)
+// instead of scala-reflect, removing the last `scala.reflect.runtime` use outside
+// the 2.13-only `encoderFor`/`schemaFor` derivation bodies.
 //
-// The wall (reproduced in encoder-spark WallReproSpec): from a Scala 3 process,
-// `Invoke.encodedFunctionName` -> `ScalaReflection.encodeFieldNameToIdentifier`
-// touches this object, whose `<clinit>` eagerly forces
-// `scala.reflect.runtime.universe`, which cannot initialize on the Scala 3
-// stdlib (`FatalError: class Array does not have a member apply`).
+// The 2-line down-payment this file used to carry (lazy `universe`;
+// `encodeFieldNameToIdentifier` via `NameTransformer`) is stock since 4.3.0
+// (SPARK-57548). The fallback is reached only when no accessible constructor
+// matches but a companion `apply` does (private-ctor "smart constructor" types);
+// on stock 4.3.0 that path still needs the runtime universe, which cannot
+// initialize under Scala 3 (scala/scala3#25896).
 //
-// The changes (search "PROTOCATALYST PATCH"):
-//
-//   The 2-line down-payment — the minimum that clears the Scala-3 execution wall:
-//   1. `val universe` -> `lazy val universe`  — so the object's static
-//      initializer no longer forces runtime reflection. It is forced only if a
-//      universe-dependent member (encoderFor/schemaFor) is actually called,
-//      neither of which the ser/deser execution path needs.
-//   2. `encodeFieldNameToIdentifier` uses `scala.reflect.NameTransformer.encode`
-//      (a scala-library function, identical mangling) instead of
-//      `universe.TermName(_).encodedName`, removing the one runtime-reflection
-//      use on the hot execution path.
-//
-//   Separate follow-up (search "PROTOCATALYST PATCH (follow-up)"):
-//   3. `findConstructor`'s companion-`apply` fallback de-reflected to Java
-//      reflection (`MethodUtils.getMatchingAccessibleMethod` + `MODULE$`),
-//      removing the *last* runtime-universe use. Not reached by ordinary case
-//      classes (they resolve via the Java primary path), so it is independent of
-//      the down-payment; it matters only for private-ctor "smart constructor"
-//      types. With it, the object has zero `scala.reflect.runtime` uses outside
-//      the 2.13-only `encoderFor`/`schemaFor` derivation bodies.
-//
-// Compiled on Scala 2.13 and placed ahead of spark-catalyst on the classpath, it
-// shadows Spark's copy; encoder-spark's end-to-end round-trip then runs from a
-// Scala 3 process. See docs/scala3-encoder/REFLECTION_REPLACEMENT.md and docs/scala3-encoder/REPORT.md §3.
+// Compiled on Scala 2.13 and placed ahead of Spark's jars on encoder-spark's test
+// classpath, it shadows Spark's copy (FindConstructorFallbackSpec). See
+// docs/scala3-encoder/REFLECTION_REPLACEMENT.md and docs/scala3-encoder/REPORT.md §3.
 // =============================================================================
 
 package org.apache.spark.sql.catalyst
@@ -77,7 +60,7 @@ private[catalyst] object ScalaSubtypeLock
  * A default version of ScalaReflection that uses the runtime universe.
  */
 object ScalaReflection extends ScalaReflection {
-  lazy val universe: scala.reflect.runtime.universe.type = scala.reflect.runtime.universe // PROTOCATALYST PATCH (1/2): was `val`
+  lazy val universe: scala.reflect.runtime.universe.type = scala.reflect.runtime.universe
   // Since we are creating a runtime mirror using the class loader of current thread,
   // we need to use def at here. So, every time we call mirror, it is using the
   // class loader of the current thread.
@@ -253,8 +236,6 @@ object ScalaReflection extends ScalaReflection {
   }
 
   def encodeFieldNameToIdentifier(fieldName: String): String = {
-    // PROTOCATALYST PATCH (2/2): was `TermName(fieldName).encodedName.toString` (runtime universe).
-    // NameTransformer.encode is the same name-mangling, from scala-library, no runtime reflection.
     scala.reflect.NameTransformer.encode(fieldName)
   }
 
@@ -367,7 +348,7 @@ object ScalaReflection extends ScalaReflection {
       case t if isSubtype(t, localTypeOf[java.sql.Timestamp]) => STRICT_TIMESTAMP_ENCODER
       case t if isSubtype(t, localTypeOf[java.time.Instant]) => STRICT_INSTANT_ENCODER
       case t if isSubtype(t, localTypeOf[java.time.LocalDateTime]) => LocalDateTimeEncoder
-      case t if isSubtype(t, localTypeOf[java.time.LocalTime]) => LocalTimeEncoder
+      case t if isSubtype(t, localTypeOf[java.time.LocalTime]) => DEFAULT_LOCAL_TIME_ENCODER
       case t if isSubtype(t, localTypeOf[VariantVal]) => VariantEncoder
       case t if isSubtype(t, localTypeOf[Geography]) =>
         DEFAULT_GEOGRAPHY_ENCODER

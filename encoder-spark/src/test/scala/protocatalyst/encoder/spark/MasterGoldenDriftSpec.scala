@@ -6,21 +6,22 @@ import scala.jdk.CollectionConverters.*
 
 import munit.FunSuite
 
-/** The two golden sets side by side: Spark 4.1.2's reflective `encoderFor` (`agnostic-parity/`)
-  * against Spark master's (`agnostic-parity-master/`, written by `tools/master-goldens`). Every
-  * difference between them must be listed in `knownDrift` with its cause, so regenerating the
-  * master set from a newer nightly turns any change in master's reflective derivation into a
-  * failing test here rather than a silent golden update.
+/** The two golden sets side by side: the Spark release the build uses (`agnostic-parity/`) against
+  * Spark master (`agnostic-parity-master/`, written by `tools/master-goldens`), both from Spark's
+  * own reflective `encoderFor`. Every difference between them must be listed in `knownDrift` with
+  * its cause, so regenerating either set (a newer nightly, a release bump) turns any change in
+  * Spark's reflective derivation into a failing test rather than a silent golden update.
   *
-  * This suite runs on 4.1.2 and compares files only. That the drop-ins match the master set *on
-  * master* is checked by `tools/master-probe`.
+  * This suite compares files only. That the drop-ins match the release set is checked by the other
+  * parity specs here; that they match the master set *on master*, by `tools/master-probe`.
   */
 class MasterGoldenDriftSpec extends FunSuite:
 
-  /** Golden file (relative to its set) → why master's differs from 4.1.2's. */
-  private val knownDrift: Map[String, String] = Map(
-    "Timed.agnostic" -> "master made LocalTimeEncoder a case class: LocalTimeEncoder(precision)"
-  )
+  /** Golden file (relative to its set) → why master's differs from the release's. Empty: 4.3.0 and
+    * master `d1286ba2` agree on the whole corpus. (4.1.2 → 4.3.0 changed one: `Timed.agnostic`,
+    * `LocalTimeEncoder` became `LocalTimeEncoder(precision)`.)
+    */
+  private val knownDrift: Map[String, String] = Map.empty
 
   private def goldenFiles(root: String): Set[String] =
     val dir = Paths.get(root)
@@ -37,18 +38,18 @@ class MasterGoldenDriftSpec extends FunSuite:
     Files.readAllBytes(Path.of(root, f)).toSeq
 
   test("both golden sets cover the same corpus"):
-    assertEquals(goldenFiles(ParityGoldens.master), goldenFiles(ParityGoldens.spark412))
+    assertEquals(goldenFiles(ParityGoldens.master), goldenFiles(ParityGoldens.release))
 
-  test("master's reflective encoderFor matches 4.1.2's, except the documented drift"):
-    val differing = goldenFiles(ParityGoldens.spark412).filter: f =>
-      bytes(ParityGoldens.spark412, f) != bytes(ParityGoldens.master, f)
+  test("master's reflective encoderFor matches the release's, except the documented drift"):
+    val differing = goldenFiles(ParityGoldens.release).filter: f =>
+      bytes(ParityGoldens.release, f) != bytes(ParityGoldens.master, f)
     assertEquals(differing, knownDrift.keySet)
 
-  test("each golden set records the Spark build it came from"):
-    val (old, master) =
-      (ParityGoldens.build(ParityGoldens.spark412), ParityGoldens.build(ParityGoldens.master))
-    assertEquals(old.get("version"), Some("4.1.2"))
+  test("the release set came from the Spark on this classpath; the master set from master"):
+    val release = ParityGoldens.build(ParityGoldens.release)
+    val master = ParityGoldens.build(ParityGoldens.master)
+    assertEquals(release.get("version"), Some(org.apache.spark.SPARK_VERSION))
     assertEquals(master.get("branch"), Some("master"))
-    for b <- List(old, master) do assert(b.get("revision").exists(_.matches("[0-9a-f]{40}")), b)
+    for b <- List(release, master) do assert(b.get("revision").exists(_.matches("[0-9a-f]{40}")), b)
 
 end MasterGoldenDriftSpec

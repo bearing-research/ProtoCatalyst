@@ -261,7 +261,7 @@ object ArrowRowSerializerMacro:
           else vc.setSafe($elemIdx, ldt.toEpochSecond(ZoneOffset.UTC) * 1000000L + ldt.getNano / 1000L)
         }
       case '[LocalTime] =>
-        // Extension beyond Spark — Spark 4.1.2 rejects TimeType at ExpressionEncoder build time.
+        // Extension beyond Spark — stock Spark rejects TimeType at ExpressionEncoder build time.
         val v = value.asExprOf[LocalTime]
         '{
           val t = $v

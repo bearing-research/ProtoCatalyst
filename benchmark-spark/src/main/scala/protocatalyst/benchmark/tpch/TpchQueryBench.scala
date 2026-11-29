@@ -183,7 +183,7 @@ object TpchQueryBench {
     out.println(s"# warmup=$Warmup measure=$Measure")
     out.println(s"# jdk=$jdk vendor=$vendor")
     out.println(s"# os=$osName arch=$osArch cores=$cores")
-    out.println(s"# spark=4.1.2 scala=2.13.16")
+    out.println(s"# spark=${org.apache.spark.SPARK_VERSION} scala=${scala.util.Properties.versionNumberString}")
     out.println(s"# git=$gitSha")
     out.println(s"# timestamp=${Instant.now()}")
     out.println(s"#")

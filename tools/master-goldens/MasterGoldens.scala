@@ -22,7 +22,7 @@
 //> using javaOpt -Djdk.reflect.useDirectMethodHandle=false
 //> using mainClass org.apache.spark.sql.protocatalyst.AgnosticParityFixtures
 
-// Spark master's reflective `encoderFor` as the parity oracle. This compiles the 4.1.2 golden
+// Spark master's reflective `encoderFor` as the parity oracle. This compiles the release golden
 // generator (`AgnosticParityFixtures.scala`, unchanged, from its real location) on Scala 2.13
 // against the latest master snapshot and writes the master golden set. Run from the repository
 // root:

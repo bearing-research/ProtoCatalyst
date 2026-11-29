@@ -2,6 +2,15 @@ ThisBuild / organization := "io.protocatalyst"
 ThisBuild / version := "0.1.0-SNAPSHOT"
 ThisBuild / scalaVersion := "3.8.1"
 
+// The Spark release everything here compiles, tests and benchmarks against: the latest release on
+// Maven Central. Spark master is covered separately (tools/master-probe, tools/master-goldens).
+val sparkVersion = "4.3.0"
+// That release's own Scala 2.13 and Arrow (spark-parent's `scala.version` / `arrow.version`).
+val scala213 = "2.13.18"
+val arrowVersion = "19.0.0"
+// semanticdb-scalac for that Scala 2.13 (sbt-scalafix's own default, 4.13.1.1, predates 2.13.18).
+val semanticdb213 = "4.17.4"
+
 // Common settings for all modules
 lazy val commonSettings = Seq(
   scalacOptions ++= Seq(
@@ -83,9 +92,9 @@ lazy val arrow = project
     name := "protocatalyst-arrow",
     commonSettings,
     libraryDependencies ++= Seq(
-      "org.apache.arrow" % "arrow-memory-core" % "18.3.0",
-      "org.apache.arrow" % "arrow-memory-unsafe" % "18.3.0",
-      "org.apache.arrow" % "arrow-vector" % "18.3.0",
+      "org.apache.arrow" % "arrow-memory-core" % arrowVersion,
+      "org.apache.arrow" % "arrow-memory-unsafe" % arrowVersion,
+      "org.apache.arrow" % "arrow-vector" % arrowVersion,
       // Parquet I/O (uses LocalInputFile/LocalOutputFile + PlainParquetConfiguration, no Hadoop in our code)
       "org.apache.parquet" % "parquet-hadoop" % "1.17.0",
       // Hadoop runtime deps required internally by parquet-hadoop's CodecFactory
@@ -185,11 +194,7 @@ lazy val benchmarkSpark = project
   .enablePlugins(JmhPlugin)
   .settings(
     name := "protocatalyst-benchmark-spark",
-    scalaVersion := "2.13.16",
-    // SIP-51: Spark 4.1.2 transitively requires scala-library >= 2.13.18, but semanticdb-scalac
-    // for 2.13.18 isn't published yet. Demote the upgrade check; safe because we don't link
-    // against newer-stdlib symbols ourselves.
-    allowUnsafeScalaLibUpgrade := true,
+    scalaVersion := scala213,
     publish / skip := true,
     scalacOptions ++= Seq(
       "-deprecation",
@@ -200,18 +205,18 @@ lazy val benchmarkSpark = project
     ),
     // Enable SemanticDB for Scalafix
     semanticdbEnabled := true,
-    semanticdbVersion := scalafixSemanticdb.revision,
+    semanticdbVersion := semanticdb213,
     libraryDependencies ++= Seq(
-      "org.apache.spark" %% "spark-sql" % "4.1.2",
-      "org.apache.spark" %% "spark-catalyst" % "4.1.2",
-      "org.scala-lang" % "scala-reflect" % "2.13.16",  // Required for TypeTag
-      // Arrow dependencies for Arrow benchmarks (aligned with Spark 4.1.2)
-      "org.apache.arrow" % "arrow-memory-core" % "18.3.0",
-      "org.apache.arrow" % "arrow-memory-unsafe" % "18.3.0",
-      "org.apache.arrow" % "arrow-memory-netty" % "18.3.0",
-      "org.apache.arrow" % "arrow-vector" % "18.3.0",
+      "org.apache.spark" %% "spark-sql" % sparkVersion,
+      "org.apache.spark" %% "spark-catalyst" % sparkVersion,
+      "org.scala-lang" % "scala-reflect" % scala213,  // Required for TypeTag
+      // Arrow dependencies for Arrow benchmarks (aligned with Spark's own Arrow)
+      "org.apache.arrow" % "arrow-memory-core" % arrowVersion,
+      "org.apache.arrow" % "arrow-memory-unsafe" % arrowVersion,
+      "org.apache.arrow" % "arrow-memory-netty" % arrowVersion,
+      "org.apache.arrow" % "arrow-vector" % arrowVersion,
       // Spark Connect's ArrowSerializer/ArrowDeserializer — reference impl for parity fixtures
-      "org.apache.spark" %% "spark-connect-common" % "4.1.2"
+      "org.apache.spark" %% "spark-connect-common" % sparkVersion
     ),
     Jmh / javaOptions ++= Seq(
       "--add-opens=java.base/sun.nio.fs=ALL-UNNAMED",
@@ -231,7 +236,7 @@ lazy val benchmarkSpark = project
       "--add-opens=java.base/sun.nio.fs=ALL-UNNAMED",
       "--add-opens=java.base/java.lang=ALL-UNNAMED",
       "--add-opens=java.base/java.util=ALL-UNNAMED",
-      // Spark 4.1 catalyst's SparkDateTimeUtils reflects into sun.util.calendar.ZoneInfo on
+      // Spark catalyst's SparkDateTimeUtils reflects into sun.util.calendar.ZoneInfo on
       // JDK 17+; required for queries that touch date columns under whole-stage codegen.
       "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
       "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
@@ -263,7 +268,7 @@ lazy val mlQuery = project
     commonSettings
   )
 
-// Encoder-Spark bridge module (Scala 3, uses Spark 4.1.x Scala 2.13 jars via For3Use2_13).
+// Encoder-Spark bridge module (Scala 3, uses Spark's Scala 2.13 jars via For3Use2_13).
 // Provides UnsafeRowSerializer — compile-time Mirror-derived serializer that writes the same
 // packed UnsafeRow byte layout Spark's whole-stage codegen produces. The apples-to-apples
 // comparison target for the Phase A encoder benchmark. See docs/scala3-encoder/ENCODER_PARITY.md.
@@ -274,16 +279,16 @@ lazy val encoderSpark = project
     name := "protocatalyst-encoder-spark",
     commonSettings,
     libraryDependencies ++= Seq(
-      ("org.apache.spark" %% "spark-sql" % "4.1.2")
+      ("org.apache.spark" %% "spark-sql" % sparkVersion)
         .cross(CrossVersion.for3Use2_13)
         .exclude("org.scala-lang.modules", "scala-xml_2.13"),
-      ("org.apache.spark" %% "spark-catalyst" % "4.1.2")
+      ("org.apache.spark" %% "spark-catalyst" % sparkVersion)
         .cross(CrossVersion.for3Use2_13)
         .exclude("org.scala-lang.modules", "scala-xml_2.13"),
       // Arrow path: macro emits Arrow Schema/Field/FieldVector usage directly, no Spark runtime dep
-      "org.apache.arrow" % "arrow-memory-core" % "18.3.0",
-      "org.apache.arrow" % "arrow-memory-netty" % "18.3.0",
-      "org.apache.arrow" % "arrow-vector" % "18.3.0"
+      "org.apache.arrow" % "arrow-memory-core" % arrowVersion,
+      "org.apache.arrow" % "arrow-memory-netty" % arrowVersion,
+      "org.apache.arrow" % "arrow-vector" % arrowVersion
     ),
     Test / javaOptions ++= Seq(
       "--add-opens=java.base/sun.nio.fs=ALL-UNNAMED",
@@ -298,9 +303,9 @@ lazy val encoderSpark = project
     Test / fork := true,
     // TpchDbgenIntegrationSpec reads data/tpch/<sf>/*.tbl with project-root-relative paths.
     Test / baseDirectory := (ThisBuild / baseDirectory).value,
-    // Execution-wall demonstrator: prepend the patched (Scala 2.13) ScalaReflection ahead of
-    // spark-catalyst on the test classpath so it shadows Spark's copy. This lets WallReproSpec run
-    // Spark's real ser/deser end-to-end from this Scala 3 process. See spark-reflection-patch.
+    // Prepend the patched (Scala 2.13) ScalaReflection ahead of Spark's jars on the test classpath
+    // so it shadows Spark's copy: FindConstructorFallbackSpec exercises its de-reflected
+    // companion-`apply` fallback from this Scala 3 process. See spark-reflection-patch.
     Test / fullClasspath := {
       val patched = (sparkReflectionPatch / Compile / products).value.map(Attributed.blank)
       patched ++ (Test / fullClasspath).value
@@ -321,10 +326,10 @@ lazy val dropInGuard = project
     commonSettings,
     publish / skip := true,
     libraryDependencies ++= Seq(
-      ("org.apache.spark" %% "spark-sql" % "4.1.2")
+      ("org.apache.spark" %% "spark-sql" % sparkVersion)
         .cross(CrossVersion.for3Use2_13)
         .exclude("org.scala-lang.modules", "scala-xml_2.13"),
-      ("org.apache.spark" %% "spark-catalyst" % "4.1.2")
+      ("org.apache.spark" %% "spark-catalyst" % sparkVersion)
         .cross(CrossVersion.for3Use2_13)
         .exclude("org.scala-lang.modules", "scala-xml_2.13")
     ),
@@ -353,9 +358,7 @@ lazy val sparkCatalyst = project
   .dependsOn(proto)
   .settings(
     name := "protocatalyst-spark-catalyst",
-    scalaVersion := "2.13.16",
-    // SIP-51 — same rationale as benchmarkSpark.
-    allowUnsafeScalaLibUpgrade := true,
+    scalaVersion := scala213,
     scalacOptions ++= Seq(
       "-deprecation",
       "-feature",
@@ -363,10 +366,10 @@ lazy val sparkCatalyst = project
       "-Wunused:imports"
     ),
     semanticdbEnabled := true,
-    semanticdbVersion := scalafixSemanticdb.revision,
+    semanticdbVersion := semanticdb213,
     libraryDependencies ++= Seq(
-      "org.apache.spark" %% "spark-sql" % "4.1.2",
-      "org.apache.spark" %% "spark-catalyst" % "4.1.2",
+      "org.apache.spark" %% "spark-sql" % sparkVersion,
+      "org.apache.spark" %% "spark-catalyst" % sparkVersion,
       "io.circe" %% "circe-core" % "0.14.6",
       "io.circe" %% "circe-parser" % "0.14.6",
       "org.scalameta" %% "munit" % "1.0.0" % Test
@@ -433,27 +436,22 @@ lazy val truffleBackend = project
     )
   )
 
-// Execution-wall demonstrator (Scala 2.13). A verbatim copy of Spark 4.1.2's
-// `org.apache.spark.sql.catalyst.ScalaReflection` with two lines changed (lazy `universe`;
-// `encodeFieldNameToIdentifier` via NameTransformer). Compiled here against spark-catalyst 4.1.2 +
-// scala-reflect, its output is prepended to encoderSpark's test classpath to shadow Spark's copy,
-// proving the Scala-3 ser/deser execution wall is removable. NOT a Scala 3 module on purpose:
-// the patch is the would-be upstream diff and must compile/run as 2.13 bytecode.
+// The one remaining ScalaReflection de-reflection (Scala 2.13): a verbatim copy of Spark
+// 4.3.0's `org.apache.spark.sql.catalyst.ScalaReflection` (sql-api) with only `findConstructor`'s
+// companion-`apply` fallback moved from scala-reflect to Java reflection. The two walls this
+// module used to reproduce (eager `universe`, SPARK-57548; `SparkSession.lookupCompanion`,
+// SPARK-58169) are fixed in 4.3.0 itself. Its output is prepended to encoderSpark's test
+// classpath to shadow Spark's copy. NOT a Scala 3 module on purpose: the patch is the would-be
+// upstream diff and must compile/run as 2.13 bytecode.
 lazy val sparkReflectionPatch = project
   .in(file("spark-reflection-patch"))
   .settings(
     name := "protocatalyst-spark-reflection-patch",
-    scalaVersion := "2.13.16",
-    allowUnsafeScalaLibUpgrade := true,
+    scalaVersion := scala213,
     publish / skip := true,
     libraryDependencies ++= Seq(
-      "org.apache.spark" %% "spark-catalyst" % "4.1.2",
-      "org.apache.spark" %% "spark-sql-api" % "4.1.2",
-      // The SparkSession copy references classic-only types (SessionState, SharedState,
-      // BaseRelation, RDD) in its abstract API surface, so the full sql jar is needed to compile
-      // it. Only this module's own compilation needs it; nothing is added to any test classpath
-      // that didn't already have Spark.
-      "org.apache.spark" %% "spark-sql" % "4.1.2",
-      "org.scala-lang" % "scala-reflect" % "2.13.16"
+      "org.apache.spark" %% "spark-catalyst" % sparkVersion,
+      "org.apache.spark" %% "spark-sql-api" % sparkVersion,
+      "org.scala-lang" % "scala-reflect" % scala213
     )
   )

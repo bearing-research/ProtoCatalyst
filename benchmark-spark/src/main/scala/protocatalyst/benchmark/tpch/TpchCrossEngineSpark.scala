@@ -209,7 +209,10 @@ object TpchCrossEngineSpark {
     else sorted(math.min(sorted.length - 1, math.max(0, math.round(p * (sorted.length - 1)).toInt)))
 
   private def header(sf: String): Unit = {
-    println(s"# spark=4.1.2 scala=2.13.16 master=local[*] codegen=on aqe=on")
+    println(
+      s"# spark=${org.apache.spark.SPARK_VERSION} scala=${scala.util.Properties.versionNumberString} " +
+        "master=local[*] codegen=on aqe=on"
+    )
     println(s"# jdk=${System.getProperty("java.version")} os=${System.getProperty("os.name")} " +
       s"arch=${System.getProperty("os.arch")} cores=${Runtime.getRuntime.availableProcessors()}")
     println(s"# timestamp=${Instant.now()}")

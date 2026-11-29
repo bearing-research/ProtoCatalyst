@@ -156,12 +156,12 @@ class Outer:
   * `AgnosticParityFixtures.canonical` on the 2.13 side, plus Scala-3-only node kinds).
   */
 /** The two golden sets, both written by `AgnosticParityFixtures` from Spark's reflective
-  * `encoderFor`: on Spark 4.1.2 (`sbt benchmarkSpark/runMain …`) and on Spark master
-  * (`tools/master-goldens`). Each holds a `SPARK_BUILD.txt` naming the Spark commit. Paths are
+  * `encoderFor`: on the Spark release the build uses (`sbt benchmarkSpark/runMain …`) and on Spark
+  * master (`tools/master-goldens`). Each holds a `SPARK_BUILD.txt` naming the Spark commit. Paths are
   * repository-relative.
   */
 object ParityGoldens:
-  val spark412: String = "encoder-spark/src/test/resources/agnostic-parity"
+  val release: String = "encoder-spark/src/test/resources/agnostic-parity"
   val master: String = "encoder-spark/src/test/resources/agnostic-parity-master"
 
   /** The `key=value` lines of a golden set's `SPARK_BUILD.txt` (version, revision, branch, date). */
@@ -202,8 +202,8 @@ object ParityCanonical:
     case t: TransformingEncoder[?, ?] =>
       s"Transforming[${cname(t.clsTag.runtimeClass)},${canonical(t.transformed)}]"
     case u: UDTEncoder[?] => s"UDT[${u.udt.getClass.getSimpleName}]"
-    // A parametric leaf not matched above renders its parameters: `LocalTimeEncoder` is a case
-    // object on 4.1.2 but `LocalTimeEncoder(precision)` on master.
+    // A parametric leaf not matched above renders its parameters (`LocalTimeEncoder(precision)`
+    // since Spark 4.3; a case object before).
     case leaf: Product if leaf.productArity > 0 =>
       leaf.getClass.getSimpleName + leaf.productIterator.mkString("(", ",", ")")
     case leaf => leaf.getClass.getSimpleName.stripSuffix("$")
@@ -213,7 +213,7 @@ object ParityCanonical:
       (if f.metadata != Metadata.empty then "{" + f.metadata.json + "}" else "") +
       f.readMethod.fold("")(m => s"<r=$m>") + f.writeMethod.fold("")(m => s"<w=$m>")
 
-  def golden(name: String, root: String = ParityGoldens.spark412): String =
+  def golden(name: String, root: String = ParityGoldens.release): String =
     val path = Paths.get(root, s"$name.agnostic")
     require(Files.exists(path), s"Missing golden $path — regenerate with AgnosticParityFixtures")
     new String(Files.readAllBytes(path)).trim

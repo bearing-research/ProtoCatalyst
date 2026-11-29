@@ -4,7 +4,7 @@
 #
 # Two halves, same data, same queries, differing in exactly one thing — where Encoder[T] comes from:
 #   baseline : Scala 2.13, stock Spark, ScalaReflection.encoderFor       (benchmark-spark)
-#   proto    : Scala 3,    stock Spark, deriveAgnosticEncoder            (benchmarks + the patch)
+#   proto    : Scala 3,    stock Spark, deriveAgnosticEncoder            (benchmarks)
 #
 # Each half runs as a SHORT-LIVED DRIVER in a fresh JVM, because the costs at issue (reflective
 # universe init, per-type derivation) are paid once per JVM and are invisible to a warmed-up
@@ -81,7 +81,6 @@ echo "==============================================================="
 
 echo "==> Building and resolving classpaths (sbt)"
 sbt -batch \
-  'sparkReflectionPatch/compile' \
   'benchmarkSpark/compile' \
   'benchmarks/compile' \
   'export benchmarkSpark/Runtime/fullClasspath' \
@@ -99,13 +98,8 @@ if [[ -z "${CP_BASELINE}" || -z "${CP_PROTO}" ]]; then
   exit 1
 fi
 
-# The patched ScalaReflection + SparkSession must shadow Spark's copies for the Scala 3 half.
-PATCH_CLASSES="${PROJECT_ROOT}/spark-reflection-patch/target/scala-2.13/classes"
-if [[ ! -d "${PATCH_CLASSES}" ]]; then
-  echo "Patch classes not found at ${PATCH_CLASSES}" >&2
-  exit 1
-fi
-CP_PROTO="${PATCH_CLASSES}:${CP_PROTO}"
+# Both halves run stock Spark: since 4.3.0 a Scala 3 driver needs no patch (SPARK-57548,
+# SPARK-58169). spark-reflection-patch is not on either classpath.
 
 # sbt (-batch) has exited by now. A background sbt/Metals/Bloop server belonging to the user may
 # still be running; we deliberately do not kill it, but a concurrent build in these modules would
@@ -150,6 +144,9 @@ echo "==> Aggregating"
 python3 scripts/query_bench_report.py "${RAW}" > "${OUT_DIR}/summary.txt"
 cat "${OUT_DIR}/summary.txt"
 
+spark_version=$(sed -n 's/^val sparkVersion = "\(.*\)"/\1/p' "${PROJECT_ROOT}/build.sbt")
+scala213_version=$(sed -n 's/^val scala213 = "\(.*\)"/\1/p' "${PROJECT_ROOT}/build.sbt")
+
 cat > "${OUT_DIR}/disclosure.txt" <<EOF
 # Real-query encoder benchmark — disclosure
 
@@ -167,8 +164,8 @@ JAVA_HOME:     ${JAVA_HOME}
 
 ## Software
 
-Spark:         4.1.2 (unmodified, except the demonstrator patch below)
-Scala:         baseline 2.13.16 / proto 3.8.1
+Spark:         ${spark_version} (unmodified, both halves)
+Scala:         baseline ${scala213_version} / proto 3.8.1
 Git SHA:       $(git rev-parse HEAD 2>/dev/null || echo unknown)
 
 ## What differs between the two halves
@@ -183,8 +180,8 @@ Queries, data, Spark configuration and execution path are identical.
 - The two halves run on different Scala versions (2.13 vs 3) because the baseline API only exists
   on 2.13 and the replacement only on 3. Driver-side stdlib differences are therefore inside the
   measurement. This is inherent to the comparison, not a choice.
-- The Scala 3 half needs spark-reflection-patch on the classpath (patched ScalaReflection +
-  SparkSession); without it a Scala 3 driver cannot start a session at all.
+- Spark ${spark_version} carries both Scala-3 fixes, so neither half is patched. On 4.1.x/4.2.x a
+  Scala 3 driver needs spark-reflection-patch's earlier form to start a session at all.
 - local[*] on one machine: this measures driver-side cost, not cluster behaviour.
 
 ## Methodology source

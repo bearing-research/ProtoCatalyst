@@ -18,14 +18,16 @@ case class HasExtensions(id: UUID, when: OffsetDateTime, zoned: ZonedDateTime)
 
 /** End-to-end execution from a **Scala 3 process** against Spark's real encoder runtime.
   *
-  * Without the patch (see `spark-reflection-patch`), every case here crashes the moment Spark builds
-  * the serializer: `Invoke.encodedFunctionName` -> `ScalaReflection.encodeFieldNameToIdentifier`
-  * forces `ScalaReflection`'s `<clinit>`, whose eager `val universe = scala.reflect.runtime.universe`
-  * cannot initialize on the Scala 3 stdlib (`FatalError: class Array does not have a member apply`).
-  * That is the Scala-3 execution wall (docs/scala3-encoder/REPORT.md §3, REFLECTION_REPLACEMENT.md §2.1).
+  * On Spark 4.1.x and 4.2.x every case here crashes the moment Spark builds the serializer:
+  * `Invoke.encodedFunctionName` -> `ScalaReflection.encodeFieldNameToIdentifier` forces
+  * `ScalaReflection`'s `<clinit>`, whose eager `val universe = scala.reflect.runtime.universe` cannot
+  * initialize on the Scala 3 stdlib (`FatalError: class Array does not have a member apply`). That
+  * is the Scala-3 execution wall (docs/scala3-encoder/REPORT.md §3, REFLECTION_REPLACEMENT.md §2.1).
   *
-  * With the 2-line patch on the test classpath (lazy `universe`; `encodeFieldNameToIdentifier` via
-  * `NameTransformer.encode`), the wall is gone and Spark's *unmodified* serializer/deserializer run.
+  * Spark 4.3.0 ships the 2-line fix (SPARK-57548: lazy `universe`; `encodeFieldNameToIdentifier`
+  * via `NameTransformer.encode`), so Spark's stock serializer/deserializer run here. The test
+  * classpath's `spark-reflection-patch` changes only `findConstructor`'s companion-`apply` fallback,
+  * which no case below reaches (`FindConstructorFallbackSpec` covers it).
   *
   * This is the strongest evidence in the initiative: the encoder description we derive at compile
   * time (no `TypeTag`, no reflection) drives Spark's actual codegen ser/deser and round-trips real
