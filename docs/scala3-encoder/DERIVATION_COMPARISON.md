@@ -129,7 +129,9 @@ classpath as `ExecutionWallSpec`). The round-trips cover: TPC-H `Lineitem`, ever
 temporal leaf, nested collections, collection subtypes (which rebuild as `ArrayBuffer`/`ListSet`),
 Spark `Decimal` + `CalendarInterval`, Java and Scala enums, value-class fields, a
 `@SQLUserDefinedType` field, Scala 3 enum and sealed-case-object fields, and an inner class with a
-registered outer scope.
+registered outer scope. `ExecutionWallSpec` also runs its whole corpus through B as well as A, plus
+B's `Enumeration`, value-class and UDT shapes. `SparkSessionWallSpec` runs a typed `Dataset` query on
+a stock session with each form's encoders, and one over B-only shapes.
 
 **Deliberate deviations from Spark (documented in the source):**
 - `UDTRegistration` is consulted only for types under `org.apache.spark.`. Spark's registry holds

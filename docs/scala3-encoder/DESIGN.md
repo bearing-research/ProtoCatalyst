@@ -192,7 +192,8 @@ The module is compiled on Scala 2.13 and prepended to `encoder-spark`'s test cla
 **Scala 3** module — builds Spark's serializer/deserializer from our compile-time-derived
 `AgnosticEncoder` and round-trips real values (flat/nested products, all primitive widths,
 `java.lang` boxed types, `Some`/`None`, maps, collections incl. `Array`, collection/map/option *of* a
-case class, tuples; since extended to every scalar/temporal leaf and enums). 29 cases, all green;
+case class, tuples; since extended to every scalar/temporal leaf and enums). 29 cases at the time (65 now that both
+drop-in forms run the corpus), all green;
 the full `encoder-spark` suite stays green (the
 patch is behavior-preserving). This is the M0 finding's resolution: the wall is a two-line change,
 and structural parity (D6) is thereby upgraded to *observed* behavioral parity for the executed slice.
@@ -773,7 +774,8 @@ are measured in [DERIVATION_COMPARISON §3](DERIVATION_COMPARISON.md).
 - **M6 — Break the execution wall — ✅ DONE (§2.1.1; upstream, stock since Spark 4.3.0).**
   `spark-reflection-patch` was Spark 4.1.2's `ScalaReflection` with two lines changed (lazy `universe`; `encodeFieldNameToIdentifier` via
   `NameTransformer.encode`), compiled on 2.13 and shadowing Spark's copy on `encoder-spark`'s test
-  classpath. `ExecutionWallSpec` then round-trips real values (29 cases across the corpus) through
+  classpath. `ExecutionWallSpec` then round-trips real values (29 cases across the corpus then; 65 now, through
+  the bridge and each drop-in form) through
   Spark's **unmodified** codegen ser/deser **from a Scala 3 process** — turning structural parity
   into observed behavioral parity. Full `encoder-spark` suite stays green.
 - **M7 — Single-macro upstream form — ✅ DONE (REPORT §11b, §11c).** The in-repo path is two layers

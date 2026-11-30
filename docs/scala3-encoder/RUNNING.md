@@ -236,7 +236,7 @@ val viaMirror = AgnosticDerivation.deriveAgnosticEncoder[MyCaseClass]      // ne
 | `ArrowBenchmarks` | Arrow batch writing |
 | `CodecBenchmarks` | `TransformingEncoder` codecs (Java, Kryo, Fory) |
 | `MultiTenantDerivation` | *(not JMH)* concurrent derivation through the public API (REPORT §9d) |
-| `tpch.QueryColdStartProto` | *(not JMH)* whole short-lived driver running real typed queries — REPORT §10b |
+| `tpch.QueryColdStartProto` | *(not JMH)* whole short-lived driver running real typed queries, with either drop-in form (`TpchDropInEncoders`) — REPORT §10b |
 
 #### `benchmark-spark/` (Scala 2.13) — the Spark baseline
 
@@ -363,12 +363,18 @@ design.
 ./scripts/query-bench.sh 1 5 10        # the citable run (SF=1, 5 reps, 10 steady iterations)
 ```
 
-Two halves, differing in exactly one thing — where `Encoder[T]` comes from:
+Three sides, differing in exactly one thing — where `Encoder[T]` comes from:
 
-| half | Scala | encoder source | module |
+| side | Scala | encoder source | module |
 |---|---|---|---|
 | `baseline` | 2.13 | `ScalaReflection.encoderFor` (runtime reflection) | `benchmark-spark` |
-| `proto` | 3 | `deriveAgnosticEncoder[T]` (compile time) | `benchmarks` |
+| `proto` | 3 | `deriveAgnosticEncoder[T]`, `Mirror` form (compile time) | `benchmarks` |
+| `quoted` | 3 | `deriveAgnosticEncoder[T]`, `scala.quoted` form (compile time) | `benchmarks` |
+
+Both compile-time sides run `QueryColdStartProto`; its fourth argument (`mirror`/`quoted`) picks the
+form, whose eight encoders live in their own object (`TpchDropInEncoders`), chosen before any timer
+starts. `proto` kept its name from runs that had only the `Mirror` form, so older `raw.csv` files
+still aggregate; `summary.txt` prints one column per compile-time side present.
 
 Workloads: `q6` (TPC-H Q6 predicate as a typed lambda over `lineitem`; one type, scan-heavy) and
 `wide` (all 8 TPC-H tables as typed `Dataset`s; eight types — where per-type derivation cost shows).
@@ -382,17 +388,17 @@ Design choices that matter for reading the output:
   universe init is silently charged to session creation — `builder()` forces it too (REPORT §3b) —
   and the derivation looks free on the baseline side.
 - **One discarded settling run**, recorded as `rep 0` in `raw.csv` so the noise stays visible rather
-  than being quietly dropped. Sides are interleaved within a rep so drift hits both equally.
+  than being quietly dropped. Sides are interleaved within a rep so drift hits every side equally.
 - **The summary prints the attributable share**: how much of the total delta the encoder phases can
   actually explain, versus variance in phases both sides execute identically. When the residual is
   large (it sometimes exceeds the effect), that is the honest headline, not the total.
-- **Both halves run stock Spark 4.3.0.** Since 4.3.0 a Scala 3 driver needs no patch (SPARK-57548,
-  SPARK-58169), so `spark-reflection-patch` is on neither classpath. On 4.1.x/4.2.x a Scala 3 driver
+- **Every side runs stock Spark 4.3.0.** Since 4.3.0 a Scala 3 driver needs no patch (SPARK-57548,
+  SPARK-58169), so `spark-reflection-patch` is on no side's classpath. On 4.1.x/4.2.x a Scala 3 driver
   needs the patch's earlier form to start a session at all.
 
 Output lands in `results/<timestamp>-query-sf<SF>/`: `raw.csv` (one row per side × workload × phase ×
 rep), `summary.txt` (the comparison table), `disclosure.txt` (hardware/JVM/git + the confounds to
-state when citing — notably that the two halves necessarily run on different Scala versions).
+state when citing — notably that the reflective and compile-time sides necessarily run on different Scala versions).
 
 Results and interpretation: [REPORT §10b](REPORT.md).
 

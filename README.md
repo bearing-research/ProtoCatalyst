@@ -62,8 +62,9 @@ The derived encoder is validated against Spark itself, not just against our own 
   products, tuples, plus Scala-3 enums/extension types).
 - **End-to-end execution**: on stock Spark 4.3.0 (the first release with the 2-line `ScalaReflection`
   fix, below), the derived encoders round-trip real values through Spark's **unmodified** codegen
-  ser/deser from a Scala 3 process (`ExecutionWallSpec`, `QuotedAgnosticDerivationSpec`) and drive a
-  real typed `Dataset` query through a stock `SparkSession` (`SparkSessionWallSpec`). On the Spark
+  ser/deser from a Scala 3 process (`ExecutionWallSpec`, the same corpus through each form) and
+  drive a real typed `Dataset` query through a stock `SparkSession` with each form's encoders
+  (`SparkSessionWallSpec`). On the Spark
   master nightly, both pass typed `groupByKey`/`joinWith`/parquet workloads (`tools/master-probe`).
 
 ---

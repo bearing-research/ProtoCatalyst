@@ -225,8 +225,11 @@ primitive widths, `java.lang` boxed types, every scalar and temporal leaf in the
 decimals, `BigInt`/`BigInteger`, binary, `java.sql`/`java.time` dates and timestamps, intervals),
 `Some`/`None`, maps, collections including `Array`, `Seq[Option[_]]`, collection/map/option *of* a
 case class, tuples, and simple enums — through Spark's **unmodified** codegen serializer and
-deserializer. 29 cases (14 through the repo's bridge, 15 through the `Mirror` drop-in), all green.
-The `scala.quoted` drop-in's round-trips are in `QuotedAgnosticDerivationSpec` (§11c).
+deserializer. 65 cases, all green: 14 through the repo's bridge, the same 24 through each drop-in
+form, and 3 through the `scala.quoted` form alone, for shapes outside the `Mirror` model
+(`scala.Enumeration`, a value-class field, a `@SQLUserDefinedType` field). `SparkSessionWallSpec`
+runs a typed `Dataset` query on a stock session with each form's encoders, plus one over those
+quoted-only shapes.
 
 This upgrades the report's correctness argument from structural to **observed**: the
 `AgnosticEncoder` we derive at compile time (no `TypeTag`, no reflection, §6) drives Spark's actual
@@ -756,8 +759,10 @@ that directly, and the answer is deliberately unflattering in places.
 
 **Setup.** Two short-lived drivers, same data (TPC-H parquet, SF=1), same queries, differing in
 exactly one thing — where `Encoder[T]` comes from. Baseline: Scala 2.13, stock Spark,
-`ScalaReflection.encoderFor`. Replacement: Scala 3, stock Spark, `deriveAgnosticEncoder` (the
-`Mirror` form; the `scala.quoted` form was not run in this harness). Each is a
+`ScalaReflection.encoderFor`. Replacement: Scala 3, stock Spark, `deriveAgnosticEncoder`. The
+harness now runs each drop-in form as its own side (`proto` is the `Mirror` form, `quoted` the
+`scala.quoted` one). The cited run predates the `quoted` side, so the figures below are the `Mirror`
+form's. Each is a
 fresh JVM (`scripts/query-bench.sh`, 5 reps interleaved, one discarded settling run), because the
 costs at issue are paid once per JVM and are invisible to a warmed-up in-process harness. Two
 workloads: `q6` (TPC-H Q6 predicate as a typed lambda over `lineitem` — one type, scan-heavy) and

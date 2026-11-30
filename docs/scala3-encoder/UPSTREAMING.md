@@ -262,8 +262,8 @@ build/sbt "catalyst/testOnly *Encoder*"   # Spark's existing encoder suite
 These are Spark's *own* tests; passing them is the bar. (In this repo the same property is checked, for
 each form, by `AgnosticDerivationSpec` / `QuotedAgnosticDerivationSpec` — the derived encoder is
 structurally identical to goldens generated from Spark's reflective `ScalaReflection.encoderFor` —
-`RowBytesParitySpec` (same `UnsafeRow` bytes), and round-trip tests (`ExecutionWallSpec` for the
-`Mirror` form, `QuotedAgnosticDerivationSpec` for the quoted one) through Spark's unmodified ser/deser
+`RowBytesParitySpec` (same `UnsafeRow` bytes), and round-trip tests (`ExecutionWallSpec`, the same corpus
+through each form; `SparkSessionWallSpec`, a typed `Dataset` query per form) through Spark's unmodified ser/deser
 codegen driving `deriveAgnosticEncoder[T]` **directly** — i.e.
 exactly how `Dataset[T]` uses an encoder: `ExpressionEncoder(enc).resolveAndBind().createSerializer()`
 / `createDeserializer()`.)
