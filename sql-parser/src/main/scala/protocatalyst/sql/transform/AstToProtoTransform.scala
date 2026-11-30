@@ -12,7 +12,8 @@ object AstToProtoTransform:
   /** Transform any SQL statement to a ProtoLogicalPlan. */
   /** Transform a statement against a multi-table catalog (table name → schema). The single-table
     * `transformStmt(stmt, schema, tableName)` overload below delegates here with `Map(tableName ->
-    * schema)`. */
+    * schema)`.
+    */
   def transformStmt(
       stmt: SqlStatement,
       catalog: Map[String, ProtoSchema]
@@ -411,7 +412,7 @@ object AstToProtoTransform:
         if spec.ascending then NullOrdering.NullsLast else NullOrdering.NullsFirst
       transformExpr(spec.expr, ctx) match
         case Right(expr) => Right(SortOrder(expr, direction, nullOrdering))
-        case Left(err) =>
+        case Left(err)   =>
           spec.expr match
             case SqlExpr.ColumnRef(name, None) if aliasTypes.contains(name.toLowerCase) =>
               val (dt, nn) = aliasTypes(name.toLowerCase)
@@ -454,7 +455,8 @@ object AstToProtoTransform:
       aggregateExprs <- extractAggregateExprs(projections, ctx)
     yield ProtoLogicalPlan.Aggregate(groupingExprs, aggregateExprs, child)
 
-  /** A global aggregate (aggregates in the SELECT, no GROUP BY): `Aggregate` with empty grouping. */
+  /** A global aggregate (aggregates in the SELECT, no GROUP BY): `Aggregate` with empty grouping.
+    */
   private def transformGlobalAggregate(
       projections: Vector[Projection],
       child: ProtoLogicalPlan,
@@ -600,7 +602,9 @@ object AstToProtoTransform:
           .Try(java.time.LocalDate.parse(value).toEpochDay.toInt)
           .toEither
           .left
-          .map(e => TransformError.InvalidExpression(s"invalid DATE literal '$value': ${e.getMessage}"))
+          .map(e =>
+            TransformError.InvalidExpression(s"invalid DATE literal '$value': ${e.getMessage}")
+          )
           .map(days => ProtoExpr.Literal(LiteralValue.DateValue(days)))
 
       case SqlExpr.BoolLit(value) =>

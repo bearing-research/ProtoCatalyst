@@ -230,9 +230,11 @@ class PhysicalPlanExecutor(
       root.setRowCount(indices.size)
       Batch.fromRoot(root, batch.schema)
 
-  /** Return a view of `batch` whose schema field names are prefixed with `qualifier.` (unless already
-    * qualified). Shares the underlying Arrow root — column access is by ordinal, so only the
-    * `ProtoSchema` names change. Lets `resolveColumn` disambiguate same-named columns after a join. */
+  /** Return a view of `batch` whose schema field names are prefixed with `qualifier.` (unless
+    * already qualified). Shares the underlying Arrow root — column access is by ordinal, so only
+    * the `ProtoSchema` names change. Lets `resolveColumn` disambiguate same-named columns after a
+    * join.
+    */
   private def qualifyFields(batch: Batch, qualifier: String): Batch =
     val qualified = ProtoSchema(batch.schema.fields.map { f =>
       if f.name.contains('.') then f else f.copy(name = s"$qualifier.${f.name}")

@@ -12,9 +12,9 @@ import org.apache.spark.sql.types.{
   YearMonthIntervalType => SparkYearMonthIntervalType
 }
 
-/** Coverage for types added in the P2 fix: Duration, Period, UUID. Each verifies schema match
-  * (the Spark `DataType` we report agrees with `AgnosticEncoder` expectations) and end-to-end
-  * round-trip through `UnsafeRowSerializer`.
+/** Coverage for types added in the P2 fix: Duration, Period, UUID. Each verifies schema match (the
+  * Spark `DataType` we report agrees with `AgnosticEncoder` expectations) and end-to-end round-trip
+  * through `UnsafeRowSerializer`.
   */
 class UnsafeRowExtraTypesSpec extends FunSuite:
 
@@ -48,7 +48,7 @@ class UnsafeRowExtraTypesSpec extends FunSuite:
 
   test("Period: round-trip"):
     val ser = UnsafeRowSerializer.derived[WithPeriod]
-    val original = WithPeriod(1, Period.of(2, 3, 0))  // (years, months, days) — days dropped
+    val original = WithPeriod(1, Period.of(2, 3, 0)) // (years, months, days) — days dropped
     val restored = ser.deserialize(ser.serialize(original))
     // Period of (2y 3m 0d) → 27 months → Period.ofMonths(27) = (2y 3m). Roundtrip lossy on days
     // by design (YearMonthIntervalType stores months only).

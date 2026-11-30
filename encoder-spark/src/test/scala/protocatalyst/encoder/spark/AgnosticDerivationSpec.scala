@@ -14,15 +14,15 @@ import protocatalyst.encoder.spark.ParityCanonical.canonical
 /** The §11b "single macro" prototype: `AgnosticDerivation.deriveAgnosticEncoder[T]` derives Spark's
   * `AgnosticEncoder` directly from a `Mirror`, with no `ProtoType`/bridge intermediate.
   *
-  * It is validated against the **same** Scala-2.13 goldens (`AgnosticParityFixtures`, generated from
-  * Spark's reflective `ScalaReflection.encoderFor`) that `AgnosticEncoderBridgeSpec` checks the
-  * two-layer bridge against. Matching those goldens means the single macro is structurally identical
-  * to what Spark's reflection produces — i.e. the collapsed upstream form loses nothing. The corpus,
-  * canonical dump, and golden files are shared with `AgnosticEncoderBridgeSpec`; the fixtures
-  * (`Person`, `Primitives`, …, `Color`, `Shape`) are the top-level case classes defined there.
+  * It is validated against the **same** Scala-2.13 goldens (`AgnosticParityFixtures`, generated
+  * from Spark's reflective `ScalaReflection.encoderFor`) that `AgnosticEncoderBridgeSpec` checks
+  * the two-layer bridge against. Matching those goldens means the single macro is structurally
+  * identical to what Spark's reflection produces — i.e. the collapsed upstream form loses nothing.
+  * The corpus, canonical dump, and golden files are shared with `AgnosticEncoderBridgeSpec`; the
+  * fixtures (`Person`, `Primitives`, …, `Color`, `Shape`) are the top-level case classes defined
+  * there.
   */
 class AgnosticDerivationSpec extends FunSuite:
-
 
   // The shared canonical dump (`ParityCanonical`, the same yardstick as the 2.13 generator).
   private def loadGolden(name: String): String =
@@ -34,9 +34,10 @@ class AgnosticDerivationSpec extends FunSuite:
       )
     new String(Files.readAllBytes(path)).trim
 
-  /** Assert a (concretely-derived) encoder's canonical dump equals the Spark golden. Not `inline` and
-    * the encoder is derived at the call site with a concrete type, so `deriveAgnosticEncoder` always
-    * sees a concrete `Mirror`. */
+  /** Assert a (concretely-derived) encoder's canonical dump equals the Spark golden. Not `inline`
+    * and the encoder is derived at the call site with a concrete type, so `deriveAgnosticEncoder`
+    * always sees a concrete `Mirror`.
+    */
   private def check(actual: AgnosticEncoder[?], golden: String): Unit =
     assertEquals(canonical(actual), loadGolden(golden))
 
@@ -75,7 +76,10 @@ class AgnosticDerivationSpec extends FunSuite:
 
   // Leaf types resolve through the `given`s (no Mirror), exactly as they would as a field encoder.
   test("UUID → String-backed TransformingEncoder"):
-    assertEquals(canonical(summon[AgnosticEncoder[java.util.UUID]]), "Transforming[java.util.UUID,StringEncoder]")
+    assertEquals(
+      canonical(summon[AgnosticEncoder[java.util.UUID]]),
+      "Transforming[java.util.UUID,StringEncoder]"
+    )
   test("OffsetDateTime → String-backed TransformingEncoder"):
     assertEquals(
       canonical(summon[AgnosticEncoder[java.time.OffsetDateTime]]),

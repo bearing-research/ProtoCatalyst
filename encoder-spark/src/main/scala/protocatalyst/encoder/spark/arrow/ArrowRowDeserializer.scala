@@ -9,9 +9,9 @@ import org.apache.arrow.vector.VectorSchemaRoot
   * constructor call whose arguments are typed `vec.get(idx)` reads, jsoniter-scala style. No
   * `Mirror.fromProduct`, no `Array[Any]`, no boxing for primitive fields.
   *
-  * Phase A9 scope mirrors the writer (A4 + A8): primitives, String, Array[Byte] (with
-  * largeVarTypes dispatch), Scala/Java BigDecimal, LocalDate/jsql.Date, Instant/jsql.Timestamp,
-  * LocalDateTime, LocalTime, Duration/Period, and `Option[X]` over any of those.
+  * Phase A9 scope mirrors the writer (A4 + A8): primitives, String, Array[Byte] (with largeVarTypes
+  * dispatch), Scala/Java BigDecimal, LocalDate/jsql.Date, Instant/jsql.Timestamp, LocalDateTime,
+  * LocalTime, Duration/Period, and `Option[X]` over any of those.
   */
 trait ArrowRowDeserializer[T]:
 

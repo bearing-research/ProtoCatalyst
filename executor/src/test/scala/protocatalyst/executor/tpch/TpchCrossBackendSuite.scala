@@ -22,31 +22,33 @@ import protocatalyst.sql.transform.AstToProtoTransform
   * plan on the Local Arrow executor and on DataFusion, comparing results. A concrete demonstration
   * of the engine-independent compiler thesis.
   *
-  * Requires locally-generated TPC-H parquet at `data/tpch/sf-0.01-parquet` (gitignored — TPC license
-  * restricts redistribution; regenerate via `scripts/gen-tpch.sh`). Tests skip when it's absent. The
-  * DataFusion comparison additionally needs `tools/datafusion-server` running; it skips otherwise.
+  * Requires locally-generated TPC-H parquet at `data/tpch/sf-0.01-parquet` (gitignored — TPC
+  * license restricts redistribution; regenerate via `scripts/gen-tpch.sh`). Tests skip when it's
+  * absent. The DataFusion comparison additionally needs `tools/datafusion-server` running; it skips
+  * otherwise.
   *
-  * Status: project+filter, global aggregate, grouped aggregate (+ORDER BY, row-for-row), a two-table
-  * join, and a join⋈group-by⋈order-by capstone all run and *agree* across Local and DataFusion. The
-  * server is started with the TPC-H data dir so it pre-registers the tables —
+  * Status: project+filter, global aggregate, grouped aggregate (+ORDER BY, row-for-row), a
+  * two-table join, and a join⋈group-by⋈order-by capstone all run and *agree* across Local and
+  * DataFusion. The server is started with the TPC-H data dir so it pre-registers the tables —
   * `cargo run -- <repo>/data/tpch/sf-0.01-parquet` (datafusion-flight-sql-server has no DDL, so
   * tables can't be created over the wire).
   *
-  * All four original coverage gaps are now closed: (1) `DATE '…'` typed literals in the parser;
-  * (2) global aggregate (`SUM`/`COUNT(*)` with no `GROUP BY`) in the executor; (3) server-side table
-  * pre-registration (no DDL over the wire); (4) per-table schema catalog in `AstToProtoTransform` for
-  * multi-table joins.
+  * All four original coverage gaps are now closed: (1) `DATE '…'` typed literals in the parser; (2)
+  * global aggregate (`SUM`/`COUNT(*)` with no `GROUP BY`) in the executor; (3) server-side table
+  * pre-registration (no DDL over the wire); (4) per-table schema catalog in `AstToProtoTransform`
+  * for multi-table joins.
   *
   * Qualified columns across a join now resolve on the Local backend: an aliased scan qualifies its
-  * columns (`c.*`/`n.*`), so `ExprEvaluator.resolveColumn` can disambiguate `n.name` from `customer`'s
-  * `name` (the capstone exercises exactly this). Disambiguation needs an explicit table alias; an
-  * *unaliased* join whose tables share a column name still resolves by bare suffix (first match).
+  * columns (`c.*`/`n.*`), so `ExprEvaluator.resolveColumn` can disambiguate `n.name` from
+  * `customer`'s `name` (the capstone exercises exactly this). Disambiguation needs an explicit
+  * table alias; an *unaliased* join whose tables share a column name still resolves by bare suffix
+  * (first match).
   *
   * The one remaining numeric divergence is engine-side, not a compiler issue: DataFusion's strict
-  * decimal arithmetic overflows on Q6's `SUM(extendedprice * discount)` over the wide-decimal columns
-  * (Local's arbitrary-precision BigDecimal does not). Computing the revenue in floating point
-  * (`CAST(… AS DOUBLE)`) sidesteps it, so the double-cast Q6 runs and agrees across both backends; the
-  * exact-decimal form is still asserted on Local only.
+  * decimal arithmetic overflows on Q6's `SUM(extendedprice * discount)` over the wide-decimal
+  * columns (Local's arbitrary-precision BigDecimal does not). Computing the revenue in floating
+  * point (`CAST(… AS DOUBLE)`) sidesteps it, so the double-cast Q6 runs and agrees across both
+  * backends; the exact-decimal form is still asserted on Local only.
   */
 class TpchCrossBackendSuite extends munit.FunSuite:
 
@@ -66,7 +68,10 @@ class TpchCrossBackendSuite extends munit.FunSuite:
   /** A table is a directory of one or more `.parquet` part files (Spark-style output). */
   private def tableDir(t: String): String = s"$dataDir/$t.parquet"
   private def partFiles(t: String): Vector[String] =
-    Files.list(Paths.get(tableDir(t))).iterator.asScala
+    Files
+      .list(Paths.get(tableDir(t)))
+      .iterator
+      .asScala
       .map(_.toString)
       .filter(_.endsWith(".parquet"))
       .toVector
@@ -138,7 +143,8 @@ class TpchCrossBackendSuite extends munit.FunSuite:
     Optimizer.optimize(plan)
 
   /** Read all part files of a table into one Batch (concatenated) — matches the full directory the
-    * DataFusion server registers, so both backends see identical data. */
+    * DataFusion server registers, so both backends see identical data.
+    */
   private def loadTable(table: String, allocator: BufferAllocator): Batch =
     val parts = partFiles(table)
     val (root, schema) = ParquetIO.read(parts.head, allocator)
@@ -163,8 +169,10 @@ class TpchCrossBackendSuite extends munit.FunSuite:
       .fold(e => fail(s"transform error: $e"), identity)
     Optimizer.optimize(plan)
 
-  /** Run a plan on the Local Arrow executor; returns the result row count. (Per-run allocator is left
-    * open — reclaimed at JVM exit — to avoid leak detection on the catalog's registered tables.) */
+  /** Run a plan on the Local Arrow executor; returns the result row count. (Per-run allocator is
+    * left open — reclaimed at JVM exit — to avoid leak detection on the catalog's registered
+    * tables.)
+    */
   private def runLocal(plan: ProtoLogicalPlan, tables: Seq[String] = Seq("lineitem")): Long =
     val allocator = new RootAllocator()
     val catalog = new Catalog()
@@ -178,7 +186,8 @@ class TpchCrossBackendSuite extends munit.FunSuite:
     batch.close()
     n
 
-  /** Run a plan on DataFusion; returns the result row count, or None if the server is unavailable. */
+  /** Run a plan on DataFusion; returns the result row count, or None if the server is unavailable.
+    */
   private def runDataFusion(plan: ProtoLogicalPlan): Option[Long] =
     val allocator = new RootAllocator()
     try
@@ -193,12 +202,15 @@ class TpchCrossBackendSuite extends munit.FunSuite:
       finally backend.close()
     catch
       case e: Exception =>
-        System.err.println(s"[DataFusion] unavailable/failed: ${e.getClass.getSimpleName}: ${e.getMessage}")
+        System.err.println(
+          s"[DataFusion] unavailable/failed: ${e.getClass.getSimpleName}: ${e.getMessage}"
+        )
         None
 
   /** Read a Batch into normalized rows for cross-backend value comparison. Numbers are coerced to
     * Double (Local sums in Double, DataFusion in Decimal — same value, different carrier type);
-    * everything else compares by its string form. */
+    * everything else compares by its string form.
+    */
   private def readRows(batch: Batch): Vector[Vector[Any]] =
     (0 until batch.rowCount).map { r =>
       (0 until batch.numColumns).map { c =>
@@ -210,11 +222,13 @@ class TpchCrossBackendSuite extends munit.FunSuite:
     }.toVector
 
   /** True if any `[key, total, matched]` row has total > matched — i.e. the outer join produced
-    * unmatched (null) rows, confirming the null path is genuinely exercised. */
+    * unmatched (null) rows, confirming the null path is genuinely exercised.
+    */
   private def hasUnmatched(rows: Vector[Vector[Any]]): Boolean =
     rows.exists(r => (r(1), r(2)) match { case (t: Double, m: Double) => t > m; case _ => false })
 
-  /** Row-for-row equality with a relative tolerance on numeric cells (Double-vs-Decimal rounding). */
+  /** Row-for-row equality with a relative tolerance on numeric cells (Double-vs-Decimal rounding).
+    */
   private def rowsAgree(a: Vector[Vector[Any]], b: Vector[Vector[Any]]): Boolean =
     a.size == b.size && a.zip(b).forall { (ra, rb) =>
       ra.size == rb.size && ra.zip(rb).forall {
@@ -224,7 +238,10 @@ class TpchCrossBackendSuite extends munit.FunSuite:
     }
 
   /** Run a plan on the Local executor, returning its result rows (normalized). */
-  private def runLocalRows(plan: ProtoLogicalPlan, tables: Seq[String] = Seq("lineitem")): Vector[Vector[Any]] =
+  private def runLocalRows(
+      plan: ProtoLogicalPlan,
+      tables: Seq[String] = Seq("lineitem")
+  ): Vector[Vector[Any]] =
     val allocator = new RootAllocator()
     val catalog = new Catalog()
     tables.foreach { t =>
@@ -250,7 +267,9 @@ class TpchCrossBackendSuite extends munit.FunSuite:
       finally backend.close()
     catch
       case e: Exception =>
-        System.err.println(s"[DataFusion] unavailable/failed: ${e.getClass.getSimpleName}: ${e.getMessage}")
+        System.err.println(
+          s"[DataFusion] unavailable/failed: ${e.getClass.getSimpleName}: ${e.getMessage}"
+        )
         None
 
   private def lineitemSchema: ProtoSchema = ParquetIO.readSchema(partFiles("lineitem").head)
@@ -271,7 +290,10 @@ class TpchCrossBackendSuite extends munit.FunSuite:
         // do_put_statement_update (DDL like CREATE EXTERNAL TABLE) unimplemented. Closing this needs
         // either pre-registering the TPC-H tables in tools/datafusion-server at startup, or a
         // do_put_statement_update shim. See the suite scaladoc.
-        assume(false, "DataFusion comparison unavailable (server down, or no DDL/table registration)")
+        assume(
+          false,
+          "DataFusion comparison unavailable (server down, or no DDL/table registration)"
+        )
       case Some(df) => assertEquals(df, local) // same compiled plan → same row count, both engines
 
   test("Q6 aggregate (global SUM) — Local and DataFusion agree"):
@@ -280,7 +302,11 @@ class TpchCrossBackendSuite extends munit.FunSuite:
     val local = runLocal(plan)
     assertEquals(local, 1L) // a single SUM row
     runDataFusion(plan) match
-      case None     => assume(false, "DataFusion comparison unavailable (server down, or no DDL/table registration)")
+      case None =>
+        assume(
+          false,
+          "DataFusion comparison unavailable (server down, or no DDL/table registration)"
+        )
       case Some(df) => assertEquals(df, local)
 
   test("Q6 full (DATE predicates + global SUM) — runs on Local"):
@@ -297,9 +323,16 @@ class TpchCrossBackendSuite extends munit.FunSuite:
     val plan = compile(q6Double, "lineitem", lineitemSchema)
     val local = runLocalRows(plan)
     assertEquals(local.size, 1)
-    assert(local.head.head.asInstanceOf[Double] > 0.0, s"expected positive revenue, got ${local.head}")
+    assert(
+      local.head.head.asInstanceOf[Double] > 0.0,
+      s"expected positive revenue, got ${local.head}"
+    )
     runDataFusionRows(plan) match
-      case None => assume(false, "DataFusion comparison unavailable (server down, or no DDL/table registration)")
+      case None =>
+        assume(
+          false,
+          "DataFusion comparison unavailable (server down, or no DDL/table registration)"
+        )
       case Some(df) =>
         assert(rowsAgree(df, local), s"row-level mismatch:\n  local=$local\n  df=$df")
 
@@ -307,9 +340,16 @@ class TpchCrossBackendSuite extends munit.FunSuite:
     assume(dataAvailable, s"TPC-H parquet not found at $dataDir (run scripts/gen-tpch.sh)")
     val plan = compile(q1Grouped, "lineitem", lineitemSchema)
     val local = runLocal(plan)
-    assert(local > 1, s"expected several groups, got $local") // multiple (returnflag, linestatus) groups
+    assert(
+      local > 1,
+      s"expected several groups, got $local"
+    ) // multiple (returnflag, linestatus) groups
     runDataFusion(plan) match
-      case None     => assume(false, "DataFusion comparison unavailable (server down, or no DDL/table registration)")
+      case None =>
+        assume(
+          false,
+          "DataFusion comparison unavailable (server down, or no DDL/table registration)"
+        )
       case Some(df) => assertEquals(df, local) // same number of groups from the same compiled plan
 
   test("Q1 grouped aggregate (ORDER BY) — Local and DataFusion agree row-for-row"):
@@ -321,7 +361,11 @@ class TpchCrossBackendSuite extends munit.FunSuite:
     val local = runLocalRows(plan)
     assert(local.size > 1, s"expected several groups, got ${local.size}")
     runDataFusionRows(plan) match
-      case None => assume(false, "DataFusion comparison unavailable (server down, or no DDL/table registration)")
+      case None =>
+        assume(
+          false,
+          "DataFusion comparison unavailable (server down, or no DDL/table registration)"
+        )
       case Some(df) =>
         assert(rowsAgree(df, local), s"row-level mismatch:\n  local=$local\n  df=$df")
 
@@ -336,7 +380,11 @@ class TpchCrossBackendSuite extends munit.FunSuite:
     )
     val local = runLocal(plan, Seq("nation", "region"))
     runDataFusion(plan) match
-      case None     => assume(false, "DataFusion comparison unavailable (server down, or no DDL/table registration)")
+      case None =>
+        assume(
+          false,
+          "DataFusion comparison unavailable (server down, or no DDL/table registration)"
+        )
       case Some(df) => assertEquals(df, local)
 
   // Capstone: a single query that composes every cross-backend capability — a two-table join feeding
@@ -356,7 +404,11 @@ class TpchCrossBackendSuite extends munit.FunSuite:
     val local = runLocalRows(plan, Seq("customer", "nation"))
     assert(local.size > 1, s"expected several nations, got ${local.size}")
     runDataFusionRows(plan) match
-      case None => assume(false, "DataFusion comparison unavailable (server down, or no DDL/table registration)")
+      case None =>
+        assume(
+          false,
+          "DataFusion comparison unavailable (server down, or no DDL/table registration)"
+        )
       case Some(df) =>
         assert(rowsAgree(df, local), s"row-level mismatch:\n  local=$local\n  df=$df")
 
@@ -364,7 +416,9 @@ class TpchCrossBackendSuite extends munit.FunSuite:
   // all three tables (region/nation/customer), `regionkey` across region+nation, `nationkey` across
   // nation+customer. Grouping by `r.name` (region) only resolves if every join level qualifies
   // correctly. Counts customers per region.
-  test("Join³ (region ⋈ nation ⋈ customer) GROUP BY region — Local and DataFusion agree row-for-row"):
+  test(
+    "Join³ (region ⋈ nation ⋈ customer) GROUP BY region — Local and DataFusion agree row-for-row"
+  ):
     assume(dataAvailable, s"TPC-H parquet not found at $dataDir (run scripts/gen-tpch.sh)")
     val plan = compileMulti(
       """SELECT r.name, COUNT(*) AS cnt
@@ -378,7 +432,11 @@ class TpchCrossBackendSuite extends munit.FunSuite:
     val local = runLocalRows(plan, Seq("region", "nation", "customer"))
     assert(local.size > 1, s"expected several regions, got ${local.size}")
     runDataFusionRows(plan) match
-      case None => assume(false, "DataFusion comparison unavailable (server down, or no DDL/table registration)")
+      case None =>
+        assume(
+          false,
+          "DataFusion comparison unavailable (server down, or no DDL/table registration)"
+        )
       case Some(df) =>
         assert(rowsAgree(df, local), s"row-level mismatch:\n  local=$local\n  df=$df")
 
@@ -399,7 +457,11 @@ class TpchCrossBackendSuite extends munit.FunSuite:
     assert(local.size > 1, s"expected several segments, got ${local.size}")
     assert(hasUnmatched(local), s"expected some customers without orders (null path), got $local")
     runDataFusionRows(plan) match
-      case None => assume(false, "DataFusion comparison unavailable (server down, or no DDL/table registration)")
+      case None =>
+        assume(
+          false,
+          "DataFusion comparison unavailable (server down, or no DDL/table registration)"
+        )
       case Some(df) =>
         assert(rowsAgree(df, local), s"row-level mismatch:\n  local=$local\n  df=$df")
 
@@ -418,7 +480,11 @@ class TpchCrossBackendSuite extends munit.FunSuite:
     assert(local.size > 1, s"expected several segments, got ${local.size}")
     assert(hasUnmatched(local), s"expected some customers without orders (null path), got $local")
     runDataFusionRows(plan) match
-      case None => assume(false, "DataFusion comparison unavailable (server down, or no DDL/table registration)")
+      case None =>
+        assume(
+          false,
+          "DataFusion comparison unavailable (server down, or no DDL/table registration)"
+        )
       case Some(df) =>
         assert(rowsAgree(df, local), s"row-level mismatch:\n  local=$local\n  df=$df")
 

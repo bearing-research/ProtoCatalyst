@@ -6,26 +6,26 @@ import java.time.Instant
 import org.apache.spark.sql.SparkSession
 
 /** Spark 4.1 baseline for the cross-engine TPC-H comparison: runs the *same* SQL (Q1/Q3/Q5/Q6/Q10)
- * the Truffle backend and the interpreter run (`truffle-backend`'s `TpchBench`), over the *same*
- * parquet (`data/tpch/sf-$sf-parquet`), so the three engines are directly comparable.
- *
- * Two measurements:
- *  - `--mode steady` (default): warm execution latency — `warmup` untimed + `iters` timed
- *    `collect()`s per query, reporting median/min/p90. Comparable to `TpchBench`.
- *  - `--mode cold`: whole-process cold start — one `spark.sql(q).collect()` of a single query
- *    (default Q6) timed from JVM start, *including* SparkSession creation and whole-stage codegen.
- *    This is the headline axis: Spark's JVM-warmup + Janino-codegen startup tax. Run as a fresh
- *    process and compare wall time against the native-image Truffle driver.
- *
- * Run:
- * {{{
- *   sbt 'benchmarkSpark/runMain protocatalyst.benchmark.tpch.TpchCrossEngineSpark --sf 1 --mode steady'
- *   sbt 'benchmarkSpark/runMain protocatalyst.benchmark.tpch.TpchCrossEngineSpark --sf 1 --mode cold --query Q6'
- * }}}
- * `collect()` (not `count()`) forces full work — the optimizer can't prune output. Result sets are
- * tiny (≤25 rows). Single config: whole-stage codegen on, AQE on, `local[*]` (Spark as users run it;
- * the Truffle backend is currently single-threaded — disclosed in the output header).
- */
+  * the Truffle backend and the interpreter run (`truffle-backend`'s `TpchBench`), over the *same*
+  * parquet (`data/tpch/sf-$sf-parquet`), so the three engines are directly comparable.
+  *
+  * Two measurements:
+  *   - `--mode steady` (default): warm execution latency — `warmup` untimed + `iters` timed
+  *     `collect()`s per query, reporting median/min/p90. Comparable to `TpchBench`.
+  *   - `--mode cold`: whole-process cold start — one `spark.sql(q).collect()` of a single query
+  *     (default Q6) timed from JVM start, *including* SparkSession creation and whole-stage
+  *     codegen. This is the headline axis: Spark's JVM-warmup + Janino-codegen startup tax. Run as
+  *     a fresh process and compare wall time against the native-image Truffle driver.
+  *
+  * Run:
+  * {{{
+  *   sbt 'benchmarkSpark/runMain protocatalyst.benchmark.tpch.TpchCrossEngineSpark --sf 1 --mode steady'
+  *   sbt 'benchmarkSpark/runMain protocatalyst.benchmark.tpch.TpchCrossEngineSpark --sf 1 --mode cold --query Q6'
+  * }}}
+  * `collect()` (not `count()`) forces full work — the optimizer can't prune output. Result sets are
+  * tiny (≤25 rows). Single config: whole-stage codegen on, AQE on, `local[*]` (Spark as users run
+  * it; the Truffle backend is currently single-threaded — disclosed in the output header).
+  */
 object TpchCrossEngineSpark {
 
   private val Revenue =
@@ -101,15 +101,17 @@ object TpchCrossEngineSpark {
       case "cold"   => runCold(sf, coldQuery)
       case "steady" => runSteady(sf, warmup, iters)
       case "oracle" => runOracle(sf)
-      case other    => System.err.println(s"unknown --mode $other (steady|cold|oracle)"); sys.exit(1)
+      case other => System.err.println(s"unknown --mode $other (steady|cold|oracle)"); sys.exit(1)
     }
   }
 
   /** Emit each query's result as a canonical TSV under `results/oracle/sf-$sf/<Q>.tsv` — the Spark
-   * correctness oracle the project engines are validated against (TpchSparkOracleSpec). Each cell is
-   * encoded by type so the comparison can apply numeric tolerance: `_`=null, `#<double>`=number/date
-   * (dates as epoch day), `$<text>`=string. Rows are sorted for a stable, git-friendly file. These
-   * files are committed so the parity test runs without a live Spark (Spark is Scala 2.13). */
+    * correctness oracle the project engines are validated against (TpchSparkOracleSpec). Each cell
+    * is encoded by type so the comparison can apply numeric tolerance: `_`=null,
+    * `#<double>`=number/date (dates as epoch day), `$<text>`=string. Rows are sorted for a stable,
+    * git-friendly file. These files are committed so the parity test runs without a live Spark
+    * (Spark is Scala 2.13).
+    */
   private def runOracle(sf: String): Unit = {
     val spark = newSession()
     try {
@@ -121,7 +123,8 @@ object TpchCrossEngineSpark {
         val lines = rows.map(r => (0 until r.length).map(i => cell(r.get(i))).mkString("\t")).sorted
         val f = new File(dir, s"$q.tsv")
         val w = new PrintWriter(f)
-        try lines.foreach(w.println) finally w.close()
+        try lines.foreach(w.println)
+        finally w.close()
         println(s"# wrote ${f.getPath} (${rows.length} rows)")
       }
     } finally spark.stop()
@@ -129,18 +132,19 @@ object TpchCrossEngineSpark {
 
   /** Type-tagged cell encoding shared with the project-side reader. */
   private def cell(v: Any): String = v match {
-    case null                     => "_"
-    case d: java.sql.Date         => "#" + d.toLocalDate.toEpochDay
-    case d: java.time.LocalDate   => "#" + d.toEpochDay
-    case n: java.math.BigDecimal  => "#" + n.doubleValue
-    case n: Number                => "#" + n.doubleValue
-    case s: String                => "$" + s
-    case other                    => "$" + other.toString
+    case null                    => "_"
+    case d: java.sql.Date        => "#" + d.toLocalDate.toEpochDay
+    case d: java.time.LocalDate  => "#" + d.toEpochDay
+    case n: java.math.BigDecimal => "#" + n.doubleValue
+    case n: Number               => "#" + n.doubleValue
+    case s: String               => "$" + s
+    case other                   => "$" + other.toString
   }
 
   /** Whole-process cold start: time from here (JVM already up, but Spark not) through SparkSession
-   * creation, table registration, and the first `collect()` of one query. The wall time a user waits
-   * for their first result. */
+    * creation, table registration, and the first `collect()` of one query. The wall time a user
+    * waits for their first result.
+    */
   private def runCold(sf: String, query: String): Unit = {
     val sql = Queries.getOrElse(query, sys.error(s"unknown query $query"))
     val t0 = System.nanoTime()
@@ -180,18 +184,23 @@ object TpchCrossEngineSpark {
         }
         val sorted = samples.sorted
         val med = pct(sorted, 0.5); val mn = sorted.head; val p90 = pct(sorted, 0.9)
-        println(f"$q%-5s  ${"spark"}%-8s  median=$med%10.1f  min=$mn%10.1f  p90=$p90%10.1f  rows=$rows")
+        println(
+          f"$q%-5s  ${"spark"}%-8s  median=$med%10.1f  min=$mn%10.1f  p90=$p90%10.1f  rows=$rows"
+        )
         csv.append(f"$q,spark,$med%.1f,$mn%.1f,$p90%.1f,$rows\n")
       }
     } finally spark.stop()
     val out = new File("results", s"spark-steadystate-sf$sf-${System.currentTimeMillis()}.csv")
     out.getParentFile.mkdirs()
-    val w = new PrintWriter(out); try w.write(csv.toString) finally w.close()
+    val w = new PrintWriter(out);
+    try w.write(csv.toString)
+    finally w.close()
     println(s"# wrote ${out.getPath}")
   }
 
   private def newSession(): SparkSession =
-    SparkSession.builder()
+    SparkSession
+      .builder()
       .appName("TpchCrossEngineSpark")
       .master("local[*]")
       .config("spark.sql.codegen.wholeStage", "true")
@@ -213,10 +222,14 @@ object TpchCrossEngineSpark {
       s"# spark=${org.apache.spark.SPARK_VERSION} scala=${scala.util.Properties.versionNumberString} " +
         "master=local[*] codegen=on aqe=on"
     )
-    println(s"# jdk=${System.getProperty("java.version")} os=${System.getProperty("os.name")} " +
-      s"arch=${System.getProperty("os.arch")} cores=${Runtime.getRuntime.availableProcessors()}")
+    println(
+      s"# jdk=${System.getProperty("java.version")} os=${System.getProperty("os.name")} " +
+        s"arch=${System.getProperty("os.arch")} cores=${Runtime.getRuntime.availableProcessors()}"
+    )
     println(s"# timestamp=${Instant.now()}")
-    println(s"# NOTE: Spark runs multi-threaded (local[*]); the Truffle backend is single-threaded.")
+    println(
+      s"# NOTE: Spark runs multi-threaded (local[*]); the Truffle backend is single-threaded."
+    )
   }
 
   private def argOr(args: Array[String], flag: String, default: String): String = {

@@ -30,19 +30,20 @@ import org.apache.arrow.vector.{
   VarCharVector
 }
 import org.apache.arrow.vector.complex.{ListVector, MapVector, StructVector}
+
 /** Quoted-macro implementation of `ArrowRowSerializer.derived[T]`.
   *
   * Emits two pieces of code at scalac time:
   *   1. The schema, via [[ArrowSchemaBuilders.schemaForImpl]].
   *   2. A `(Array[FieldVector], Int, T) => Unit` lambda whose body is a Block of N field-writes,
-  *      one per case-class field. Dispatch is fully static — each field-write expression is
-  *      typed to a concrete Arrow `FieldVector` subtype.
+  *      one per case-class field. Dispatch is fully static — each field-write expression is typed
+  *      to a concrete Arrow `FieldVector` subtype.
   *
-  * The per-field writer is recursive: leaf scalars `setSafe` into their vector; a nested case
-  * class writes each child into a `StructVector`'s child vectors then `setIndexDefined`; a
-  * collection writes its elements into a `ListVector`'s data vector between `startNewValue` and
-  * `endValue`. The recursion is keyed on `(FieldVector, elementIndex)` and is expressed entirely
-  * with `Type[_]`/`Expr[_]` (both portable across the nested `Quotes` introduced by each splice).
+  * The per-field writer is recursive: leaf scalars `setSafe` into their vector; a nested case class
+  * writes each child into a `StructVector`'s child vectors then `setIndexDefined`; a collection
+  * writes its elements into a `ListVector`'s data vector between `startNewValue` and `endValue`.
+  * The recursion is keyed on `(FieldVector, elementIndex)` and is expressed entirely with
+  * `Type[_]`/`Expr[_]` (both portable across the nested `Quotes` introduced by each splice).
   */
 object ArrowRowSerializerMacro:
 
@@ -258,7 +259,8 @@ object ArrowRowSerializerMacro:
           val ldt = $v
           val vc = $vec.asInstanceOf[TimeStampMicroVector]
           if ldt == null then vc.setNull($elemIdx)
-          else vc.setSafe($elemIdx, ldt.toEpochSecond(ZoneOffset.UTC) * 1000000L + ldt.getNano / 1000L)
+          else
+            vc.setSafe($elemIdx, ldt.toEpochSecond(ZoneOffset.UTC) * 1000000L + ldt.getNano / 1000L)
         }
       case '[LocalTime] =>
         // Extension beyond Spark — stock Spark rejects TimeType at ExpressionEncoder build time.
@@ -283,7 +285,8 @@ object ArrowRowSerializerMacro:
         '{
           val p = $v
           val vc = $vec.asInstanceOf[IntervalYearVector]
-          if p == null then vc.setNull($elemIdx) else vc.setSafe($elemIdx, p.getYears * 12 + p.getMonths)
+          if p == null then vc.setNull($elemIdx)
+          else vc.setSafe($elemIdx, p.getYears * 12 + p.getMonths)
         }
       case '[Option[t]] =>
         buildOptionWrite[t](vec, elemIdx, value.asExprOf[Option[t]], largeVarTypes)
@@ -468,14 +471,16 @@ object ArrowRowSerializerMacro:
         '{
           val oo = $o
           val vc = $vec.asInstanceOf[TinyIntVector]
-          if oo == null || oo.isEmpty then vc.setNull($elemIdx) else vc.setSafe($elemIdx, oo.get.toInt)
+          if oo == null || oo.isEmpty then vc.setNull($elemIdx)
+          else vc.setSafe($elemIdx, oo.get.toInt)
         }
       case '[Short] =>
         val o = opt.asExprOf[Option[Short]]
         '{
           val oo = $o
           val vc = $vec.asInstanceOf[SmallIntVector]
-          if oo == null || oo.isEmpty then vc.setNull($elemIdx) else vc.setSafe($elemIdx, oo.get.toInt)
+          if oo == null || oo.isEmpty then vc.setNull($elemIdx)
+          else vc.setSafe($elemIdx, oo.get.toInt)
         }
       case '[Int] =>
         val o = opt.asExprOf[Option[Int]]

@@ -5,22 +5,22 @@ import java.time.LocalDate
 import org.apache.spark.sql.{DataFrame, SparkSession}
 
 /** TPC-H Q1 / Q6 / Q14 / Q21 implemented as two parallel paths:
- *
- *   - `*_df` — DataFrame / SQL, no typed encoder. Spark's whole-stage codegen handles the entire
- *     pipeline; row-decode-to-JVM-object is skipped. This is the encoder-free baseline / upper
- *     bound for what Spark can do.
- *   - `*_ds` — typed `Dataset[T]` with at least one `.filter(lambda)` step where `lambda`
- *     operates on the typed JVM object. This forces Spark's `ExpressionEncoder` to decode each
- *     row into a `T` instance, run the lambda, and re-encode. Aggregates afterwards go back to
- *     the column world for fairness.
- *
- * The difference between the two timings is encoder cost in a realistic query setting. The
- * narrative for the report: this is where the microbenchmark gain in `TpchUnsafeRowBenchmarks`
- * either translates to end-to-end query latency or doesn't.
- *
- * All queries follow the standard TPC-H formulations with substitution parameters chosen per
- * the spec's Section 2 (we use the QGEN-default values; see comments per query).
- */
+  *
+  *   - `*_df` — DataFrame / SQL, no typed encoder. Spark's whole-stage codegen handles the entire
+  *     pipeline; row-decode-to-JVM-object is skipped. This is the encoder-free baseline / upper
+  *     bound for what Spark can do.
+  *   - `*_ds` — typed `Dataset[T]` with at least one `.filter(lambda)` step where `lambda` operates
+  *     on the typed JVM object. This forces Spark's `ExpressionEncoder` to decode each row into a
+  *     `T` instance, run the lambda, and re-encode. Aggregates afterwards go back to the column
+  *     world for fairness.
+  *
+  * The difference between the two timings is encoder cost in a realistic query setting. The
+  * narrative for the report: this is where the microbenchmark gain in `TpchUnsafeRowBenchmarks`
+  * either translates to end-to-end query latency or doesn't.
+  *
+  * All queries follow the standard TPC-H formulations with substitution parameters chosen per the
+  * spec's Section 2 (we use the QGEN-default values; see comments per query).
+  */
 object TpchQueries {
 
   /** Path to the Parquet directory written by `TpchParquetConverter`. */
@@ -65,7 +65,8 @@ object TpchQueries {
 
   def q1_ds(spark: SparkSession): DataFrame = {
     import spark.implicits._
-    val lineitemDs = spark.read.parquet(s"${parquetDir(currentSf(spark))}/lineitem.parquet")
+    val lineitemDs = spark.read
+      .parquet(s"${parquetDir(currentSf(spark))}/lineitem.parquet")
       .as[Schemas.Lineitem]
     val cutoff = Q1_SHIPDATE_CUTOFF
     val filtered = lineitemDs.filter(_.shipdate.isBefore(cutoff.plusDays(1)))
@@ -94,7 +95,7 @@ object TpchQueries {
   // Spec params (QGEN defaults): DATE = 1994-01-01, DISCOUNT = 0.06, QUANTITY = 24.
 
   val Q6_DATE_FROM: LocalDate = LocalDate.of(1994, 1, 1)
-  val Q6_DATE_TO: LocalDate   = LocalDate.of(1995, 1, 1)
+  val Q6_DATE_TO: LocalDate = LocalDate.of(1995, 1, 1)
 
   def q6_df(spark: SparkSession): DataFrame =
     spark.sql(s"""
@@ -108,7 +109,8 @@ object TpchQueries {
 
   def q6_ds(spark: SparkSession): DataFrame = {
     import spark.implicits._
-    val lineitemDs = spark.read.parquet(s"${parquetDir(currentSf(spark))}/lineitem.parquet")
+    val lineitemDs = spark.read
+      .parquet(s"${parquetDir(currentSf(spark))}/lineitem.parquet")
       .as[Schemas.Lineitem]
     val from = Q6_DATE_FROM
     val to = Q6_DATE_TO
@@ -130,7 +132,7 @@ object TpchQueries {
   // Spec params (QGEN defaults): DATE = 1995-09-01.
 
   val Q14_DATE_FROM: LocalDate = LocalDate.of(1995, 9, 1)
-  val Q14_DATE_TO: LocalDate   = LocalDate.of(1995, 10, 1)
+  val Q14_DATE_TO: LocalDate = LocalDate.of(1995, 10, 1)
 
   def q14_df(spark: SparkSession): DataFrame =
     spark.sql(s"""
@@ -147,7 +149,8 @@ object TpchQueries {
   def q14_ds(spark: SparkSession): DataFrame = {
     import spark.implicits._
     val sf = currentSf(spark)
-    val lineitemDs = spark.read.parquet(s"${parquetDir(sf)}/lineitem.parquet")
+    val lineitemDs = spark.read
+      .parquet(s"${parquetDir(sf)}/lineitem.parquet")
       .as[Schemas.Lineitem]
     val from = Q14_DATE_FROM
     val to = Q14_DATE_TO
@@ -206,7 +209,8 @@ object TpchQueries {
   def q21_ds(spark: SparkSession): DataFrame = {
     import spark.implicits._
     val sf = currentSf(spark)
-    val ordersDs = spark.read.parquet(s"${parquetDir(sf)}/orders.parquet")
+    val ordersDs = spark.read
+      .parquet(s"${parquetDir(sf)}/orders.parquet")
       .as[Schemas.Orders]
     val filteredOrders = ordersDs.filter(_.orderstatus == "F")
     filteredOrders.createOrReplaceTempView("orders_q21ds")
@@ -243,15 +247,19 @@ object TpchQueries {
     val prev = spark.conf.getOption(SF_KEY)
     spark.conf.set(SF_KEY, sf)
     try body
-    finally prev match {
-      case Some(v) => spark.conf.set(SF_KEY, v)
-      case None    => spark.conf.unset(SF_KEY)
-    }
+    finally
+      prev match {
+        case Some(v) => spark.conf.set(SF_KEY, v)
+        case None    => spark.conf.unset(SF_KEY)
+      }
   }
 
   private def currentSf(spark: SparkSession): String =
-    spark.conf.getOption(SF_KEY)
-      .getOrElse(throw new IllegalStateException(
-        "No SF set on session. Wrap query call in TpchQueries.withSf(spark, sf) { ... }."
-      ))
+    spark.conf
+      .getOption(SF_KEY)
+      .getOrElse(
+        throw new IllegalStateException(
+          "No SF set on session. Wrap query call in TpchQueries.withSf(spark, sf) { ... }."
+        )
+      )
 }

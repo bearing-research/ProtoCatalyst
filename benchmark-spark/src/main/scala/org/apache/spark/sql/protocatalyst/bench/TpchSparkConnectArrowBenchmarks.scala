@@ -15,12 +15,12 @@ import protocatalyst.benchmark.tpch.{Schemas, TpchData}
   * AgnosticEncoder derivation) on TPC-H shapes.
   *
   * Compared against `benchmarks/.../TpchArrowRowSerializerBenchmarks` (Scala 3, compile-time
-  * macro-derived). Two separate JMH runs, two JSON outputs, merged at report time — same
-  * pattern as the UnsafeRow side.
+  * macro-derived). Two separate JMH runs, two JSON outputs, merged at report time — same pattern as
+  * the UnsafeRow side.
   *
   * Per-row metric: average time to encode one record as one batch worth of Arrow IPC bytes,
-  * amortized over `OpsPerBatch` rows per benchmark invocation. The amortization bounds
-  * vector memory (one batch's worth) and keeps the reset() out of the hot path.
+  * amortized over `OpsPerBatch` rows per benchmark invocation. The amortization bounds vector
+  * memory (one batch's worth) and keeps the reset() out of the hot path.
   *
   * Run:
   * {{{
@@ -92,8 +92,8 @@ class TpchSparkConnectArrowBenchmarks {
   @OperationsPerInvocation(1024)
   def partBatch: Long = batchTo[Schemas.Part](partRows, partEnc)
 
-  /** Encode `OpsPerBatch` rows (cycling through `rows` if shorter) as a single Arrow IPC batch
-    * via Spark Connect's `ArrowSerializer.serialize`. Returns total bytes to defeat DCE.
+  /** Encode `OpsPerBatch` rows (cycling through `rows` if shorter) as a single Arrow IPC batch via
+    * Spark Connect's `ArrowSerializer.serialize`. Returns total bytes to defeat DCE.
     */
   private def batchTo[T](rows: Vector[T], enc: ExpressionEncoder[T]): Long = {
     val input = Iterator.tabulate(OpsPerBatch)(i => rows(i % rows.size))
@@ -105,7 +105,8 @@ class TpchSparkConnectArrowBenchmarks {
       maxBatchSize = Long.MaxValue,
       timeZoneId = "UTC",
       largeVarTypes = false,
-      batchSizeCheckInterval = 128)
+      batchSizeCheckInterval = 128
+    )
     val out = new ByteArrayOutputStream()
     try {
       while (it.hasNext) out.write(it.next())

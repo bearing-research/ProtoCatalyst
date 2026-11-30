@@ -95,7 +95,8 @@ object ConstantPropagation extends Rule:
       case e => substituteConstants(e, constraints)
 
   /** True if `expr` is a `col = literal` / `literal = col` whose column produced one of the
-    * constraints — i.e. the predicate that must be preserved rather than folded into a tautology. */
+    * constraints — i.e. the predicate that must be preserved rather than folded into a tautology.
+    */
   private def isDefiningEquality(
       expr: ProtoExpr,
       constraints: Map[(String, Option[String]), ProtoExpr]

@@ -12,9 +12,9 @@ import org.apache.arrow.vector.types.pojo.{ArrowType, Field, FieldType, Schema}
 
 /** Compile-time emitter of an Arrow [[Schema]] for a Scala 3 case class.
   *
-  * Mirrors Spark's `org.apache.spark.sql.util.ArrowUtils.toArrowSchema(enc.schema,
-  * timeZoneId, errorOnDuplicatedFieldNames=true, largeVarTypes)` so the output is byte-identical
-  * to what Spark Connect's `ArrowSerializer[T]` would produce for the same case class.
+  * Mirrors Spark's `org.apache.spark.sql.util.ArrowUtils.toArrowSchema(enc.schema, timeZoneId,
+  * errorOnDuplicatedFieldNames=true, largeVarTypes)` so the output is byte-identical to what Spark
+  * Connect's `ArrowSerializer[T]` would produce for the same case class.
   *
   * Scope: primitives, String, BigDecimal, Binary, Date/Timestamp/Time variants, Duration/Period,
   * nested case classes (Arrow `Struct`), `Array[T]`/`Seq`/`List`/`Vector` (Arrow `List`, child
@@ -32,9 +32,9 @@ import org.apache.arrow.vector.types.pojo.{ArrowType, Field, FieldType, Schema}
 object ArrowSchemaBuilders:
 
   /** The single point of truth for the default Decimal type. Equivalent to Spark's
-    * `DecimalType.SYSTEM_DEFAULT` — what `ScalaDecimalEncoder` / `JavaDecimalEncoder` pick when
-    * no annotation specifies precision/scale. Cached as a `val` so every Schema build reuses the
-    * same `ArrowType.Decimal` instance.
+    * `DecimalType.SYSTEM_DEFAULT` — what `ScalaDecimalEncoder` / `JavaDecimalEncoder` pick when no
+    * annotation specifies precision/scale. Cached as a `val` so every Schema build reuses the same
+    * `ArrowType.Decimal` instance.
     */
   val defaultDecimalType: ArrowType = new ArrowType.Decimal(38, 18, 128)
 
@@ -81,7 +81,9 @@ object ArrowSchemaBuilders:
   // child, and Map[K,V] -> ArrowType.Map (mirroring `ArrowUtils.toArrowField`).
   // -------------------------------------------------------------------------
 
-  private def buildField(using Quotes)(
+  private def buildField(using
+      Quotes
+  )(
       name: String,
       tpe: quotes.reflect.TypeRepr,
       timeZoneId: Expr[String],
@@ -90,8 +92,8 @@ object ArrowSchemaBuilders:
     fieldOfType(name, tpe, nullabilityOf(tpe), timeZoneId, largeVarTypes)
 
   /** Whether a Scala type maps to a nullable Arrow field. Unboxed primitives are non-nullable;
-    * everything else (String, BigDecimal, temporal, collections, nested case classes, Option[X])
-    * is nullable. Mirrors the nullability the `AgnosticEncoder` hierarchy assigns.
+    * everything else (String, BigDecimal, temporal, collections, nested case classes, Option[X]) is
+    * nullable. Mirrors the nullability the `AgnosticEncoder` hierarchy assigns.
     */
   private def nullabilityOf(using Quotes)(tpe: quotes.reflect.TypeRepr): Boolean =
     import quotes.reflect.*
@@ -99,8 +101,8 @@ object ArrowSchemaBuilders:
       case '[Boolean] | '[Byte] | '[Short] | '[Int] | '[Long] | '[Float] | '[Double] => false
       case _                                                                         => true
 
-  /** Element type of a non-Array Scala collection that maps to Arrow `List` (any `Iterable`
-    * subtype other than `Map`). Returns `None` for non-collections and for maps.
+  /** Element type of a non-Array Scala collection that maps to Arrow `List` (any `Iterable` subtype
+    * other than `Map`). Returns `None` for non-collections and for maps.
     */
   private def seqElementType(using
       Quotes
@@ -127,7 +129,9 @@ object ArrowSchemaBuilders:
   /** Recursive Field builder. `nullable` is decided by the caller (top-level field, struct child,
     * or list element), so Option only needs to force it true and recurse on the inner type.
     */
-  private def fieldOfType(using Quotes)(
+  private def fieldOfType(using
+      Quotes
+  )(
       name: String,
       tpe: quotes.reflect.TypeRepr,
       nullable: Boolean,
@@ -166,7 +170,9 @@ object ArrowSchemaBuilders:
         else leafField(nameE, nullableE, leafArrowType(tpe, timeZoneId, largeVarTypes))
 
   /** Childless leaf field. */
-  private def leafField(using Quotes)(
+  private def leafField(using
+      Quotes
+  )(
       nameE: Expr[String],
       nullableE: Expr[Boolean],
       arrowTypeE: Expr[ArrowType]
@@ -182,7 +188,9 @@ object ArrowSchemaBuilders:
   /** `ArrowType.List` field with a single child named "element" (Spark's `ArrowUtils` name). The
     * element's nullability is `containsNull` — derived from the element type like any other field.
     */
-  private def listField(using Quotes)(
+  private def listField(using
+      Quotes
+  )(
       nameE: Expr[String],
       nullableE: Expr[Boolean],
       elemTpe: quotes.reflect.TypeRepr,
@@ -200,7 +208,9 @@ object ArrowSchemaBuilders:
     * `MapVector.DATA_VECTOR_NAME` ("entries") — a non-nullable Struct of `MapVector.KEY_NAME`
     * ("key", non-nullable) and `MapVector.VALUE_NAME` ("value", nullable per the value type).
     */
-  private def mapField(using Quotes)(
+  private def mapField(using
+      Quotes
+  )(
       nameE: Expr[String],
       nullableE: Expr[Boolean],
       keyTpe: quotes.reflect.TypeRepr,
@@ -218,14 +228,20 @@ object ArrowSchemaBuilders:
       entryChildren.add($keyChild)
       entryChildren.add($valChild)
       val entries =
-        new Field($entriesName, new FieldType(false, ArrowType.Struct.INSTANCE, null), entryChildren)
+        new Field(
+          $entriesName,
+          new FieldType(false, ArrowType.Struct.INSTANCE, null),
+          entryChildren
+        )
       val jl = new java.util.ArrayList[Field](1)
       jl.add(entries)
       new Field($nameE, new FieldType($nullableE, new ArrowType.Map(false), null), jl)
     }
 
   /** `ArrowType.Struct` field whose children are the supplied per-case-field Field exprs. */
-  private def structField(using Quotes)(
+  private def structField(using
+      Quotes
+  )(
       nameE: Expr[String],
       nullableE: Expr[Boolean],
       childExprs: List[Expr[Field]]
@@ -241,7 +257,9 @@ object ArrowSchemaBuilders:
   /** Arrow type for a leaf (scalar) Scala type. Does not handle Option/collections/structs — the
     * caller routes those before reaching here. Matches `ArrowUtils.toArrowType`.
     */
-  private def leafArrowType(using Quotes)(
+  private def leafArrowType(using
+      Quotes
+  )(
       tpe: quotes.reflect.TypeRepr,
       timeZoneId: Expr[String],
       largeVarTypes: Expr[Boolean]
@@ -255,7 +273,7 @@ object ArrowSchemaBuilders:
       case '[Long]    => '{ new ArrowType.Int(64, true) }
       case '[Float]   => '{ new ArrowType.FloatingPoint(FloatingPointPrecision.SINGLE) }
       case '[Double]  => '{ new ArrowType.FloatingPoint(FloatingPointPrecision.DOUBLE) }
-      case '[String] =>
+      case '[String]  =>
         // Spark switches between Utf8 and LargeUtf8 at toArrowType time based on largeVarTypes;
         // we mirror that selection at runtime so a single Schema build covers either Spark config.
         '{ if $largeVarTypes then ArrowType.LargeUtf8.INSTANCE else ArrowType.Utf8.INSTANCE }
@@ -271,7 +289,7 @@ object ArrowSchemaBuilders:
       case '[JBigDecimal] => '{ ArrowSchemaBuilders.defaultDecimalType }
       case '[LocalDate]   => '{ new ArrowType.Date(DateUnit.DAY) }
       case '[jsql.Date]   => '{ new ArrowType.Date(DateUnit.DAY) }
-      case '[Instant] =>
+      case '[Instant]     =>
         '{ new ArrowType.Timestamp(TimeUnit.MICROSECOND, $timeZoneId) }
       case '[jsql.Timestamp] =>
         '{ new ArrowType.Timestamp(TimeUnit.MICROSECOND, $timeZoneId) }
@@ -282,7 +300,7 @@ object ArrowSchemaBuilders:
       // YearMonthInterval → Arrow Interval(YEAR_MONTH). See `ArrowUtils.toArrowType`.
       case '[Duration] => '{ new ArrowType.Duration(TimeUnit.MICROSECOND) }
       case '[Period]   => '{ new ArrowType.Interval(IntervalUnit.YEAR_MONTH) }
-      case _ =>
+      case _           =>
         report.errorAndAbort(
           s"ArrowSchemaBuilders: unsupported field type ${tpe.show}. Supported: primitives, " +
             "String, Array[Byte], BigDecimal, LocalDate/jsql.Date, Instant/jsql.Timestamp, " +

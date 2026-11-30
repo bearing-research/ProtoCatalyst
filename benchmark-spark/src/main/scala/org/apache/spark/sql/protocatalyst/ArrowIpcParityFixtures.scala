@@ -12,14 +12,13 @@ import org.apache.arrow.memory.RootAllocator
 import org.apache.spark.sql.catalyst.encoders.ExpressionEncoder
 import org.apache.spark.sql.connect.client.arrow.ArrowSerializer
 
-/** Generates Arrow IPC byte fixtures from Spark Connect's `ArrowSerializer.serialize(...)`,
-  * used by the Scala 3 byte-parity test in encoder-spark.
+/** Generates Arrow IPC byte fixtures from Spark Connect's `ArrowSerializer.serialize(...)`, used by
+  * the Scala 3 byte-parity test in encoder-spark.
   *
   * For each test case we hand-pick a small input set (small enough to fit in one batch with
-  * `maxRecordsPerBatch=128`), drive Spark's serializer with a fixed config, concatenate all
-  * yielded IPC streams into one file, and write it as `<Name>.arrow-ipc`. The Scala 3 test
-  * runs `ArrowStreaming.serialize` with the identical config + records and asserts byte
-  * equivalence.
+  * `maxRecordsPerBatch=128`), drive Spark's serializer with a fixed config, concatenate all yielded
+  * IPC streams into one file, and write it as `<Name>.arrow-ipc`. The Scala 3 test runs
+  * `ArrowStreaming.serialize` with the identical config + records and asserts byte equivalence.
   *
   * Re-run after type/schema/data changes:
   * {{{
@@ -27,8 +26,8 @@ import org.apache.spark.sql.connect.client.arrow.ArrowSerializer
   * }}}
   *
   * Case-class shapes here MUST stay structurally identical to those in
-  * `encoder-spark/src/test/scala/.../arrow/ArrowIpcParitySpec.scala`. The records too — the
-  * spec re-creates the same `Iterator[T]` to feed `ArrowStreaming.serialize`.
+  * `encoder-spark/src/test/scala/.../arrow/ArrowIpcParitySpec.scala`. The records too — the spec
+  * re-creates the same `Iterator[T]` to feed `ArrowStreaming.serialize`.
   */
 object ArrowIpcParityFixtures {
 
@@ -44,7 +43,8 @@ object ArrowIpcParityFixtures {
       i32: Int,
       i64: Long,
       f32: Float,
-      f64: Double)
+      f64: Double
+  )
   case class Strings(s: String, b: Array[Byte])
 
   // Decimal precision/scale defaults to (38, 18) on Spark's ScalaDecimalEncoder; both sides
@@ -58,7 +58,8 @@ object ArrowIpcParityFixtures {
       st: SqlTimestamp,
       ldt: LocalDateTime,
       dur: Duration,
-      per: Period)
+      per: Period
+  )
 
   case class Optional(oi: Option[Int], os: Option[String], od: Option[LocalDate])
 
@@ -95,15 +96,9 @@ object ArrowIpcParityFixtures {
       i32 = Int.MinValue,
       i64 = Long.MaxValue,
       f32 = 1.5f,
-      f64 = 3.14159265358979),
-    AllPrimitives(
-      b = false,
-      i8 = 0,
-      i16 = 0,
-      i32 = 42,
-      i64 = -7L,
-      f32 = 0.0f,
-      f64 = -0.0)
+      f64 = 3.14159265358979
+    ),
+    AllPrimitives(b = false, i8 = 0, i16 = 0, i32 = 42, i64 = -7L, f32 = 0.0f, f64 = -0.0)
   )
 
   val stringsRecords: List[Strings] = List(
@@ -130,7 +125,8 @@ object ArrowIpcParityFixtures {
       st = SqlTimestamp.from(Instant.parse("2026-05-28T15:00:00Z")),
       ldt = LocalDateTime.of(2026, 5, 28, 15, 0, 0),
       dur = Duration.ofSeconds(3600),
-      per = Period.ofMonths(7))
+      per = Period.ofMonths(7)
+    )
   )
 
   // Includes one row with a literal `null` Option (oi=null) — Spark's ArrowSerializer treats
@@ -215,7 +211,8 @@ object ArrowIpcParityFixtures {
         maxBatchSize = MaxBatchSize,
         timeZoneId = TimeZoneId,
         largeVarTypes = largeVarTypes,
-        batchSizeCheckInterval = BatchSizeCheckInterval)
+        batchSizeCheckInterval = BatchSizeCheckInterval
+      )
       val out = new ByteArrayOutputStream()
       try {
         while (it.hasNext) out.write(it.next())
@@ -247,24 +244,17 @@ object ArrowIpcParityFixtures {
     writeFixture(
       outDir,
       "Simple-largeVarTypes",
-      sparkIpcBytes(simpleRecords, ExpressionEncoder[Simple](), largeVarTypes = true))
+      sparkIpcBytes(simpleRecords, ExpressionEncoder[Simple](), largeVarTypes = true)
+    )
     writeFixture(
       outDir,
       "AllPrimitives",
-      sparkIpcBytes(allPrimitivesRecords, ExpressionEncoder[AllPrimitives]()))
+      sparkIpcBytes(allPrimitivesRecords, ExpressionEncoder[AllPrimitives]())
+    )
     writeFixture(outDir, "Strings", sparkIpcBytes(stringsRecords, ExpressionEncoder[Strings]()))
-    writeFixture(
-      outDir,
-      "Decimals",
-      sparkIpcBytes(decimalsRecords, ExpressionEncoder[Decimals]()))
-    writeFixture(
-      outDir,
-      "Temporal",
-      sparkIpcBytes(temporalRecords, ExpressionEncoder[Temporal]()))
-    writeFixture(
-      outDir,
-      "Optional",
-      sparkIpcBytes(optionalRecords, ExpressionEncoder[Optional]()))
+    writeFixture(outDir, "Decimals", sparkIpcBytes(decimalsRecords, ExpressionEncoder[Decimals]()))
+    writeFixture(outDir, "Temporal", sparkIpcBytes(temporalRecords, ExpressionEncoder[Temporal]()))
+    writeFixture(outDir, "Optional", sparkIpcBytes(optionalRecords, ExpressionEncoder[Optional]()))
 
     // Nested shapes (Struct + List).
     writeFixture(outDir, "Point", sparkIpcBytes(pointRecords, ExpressionEncoder[Point]()))
@@ -275,7 +265,11 @@ object ArrowIpcParityFixtures {
     writeFixture(outDir, "Holder", sparkIpcBytes(holderRecords, ExpressionEncoder[Holder]()))
     writeFixture(outDir, "OptList", sparkIpcBytes(optListRecords, ExpressionEncoder[OptList]()))
     writeFixture(outDir, "Dict", sparkIpcBytes(dictRecords, ExpressionEncoder[Dict]()))
-    writeFixture(outDir, "DictStruct", sparkIpcBytes(dictStructRecords, ExpressionEncoder[DictStruct]()))
+    writeFixture(
+      outDir,
+      "DictStruct",
+      sparkIpcBytes(dictStructRecords, ExpressionEncoder[DictStruct]())
+    )
     writeFixture(outDir, "OptDict", sparkIpcBytes(optDictRecords, ExpressionEncoder[OptDict]()))
 
     println("Done.")

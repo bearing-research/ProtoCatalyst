@@ -15,9 +15,9 @@ import protocatalyst.benchmark.tpch.Schemas._
   * `ArrowSerializer[T]` uses internally).
   *
   * For each test class, we compute Spark's authoritative Arrow Schema and serialize it as an IPC
-  * message. The Scala 3 parity test (`ArrowSchemaParitySpec` in encoder-spark) compares those
-  * bytes against `ArrowSchemaBuilders.schemaFor[T]` to confirm byte-identical output for the same
-  * input case class.
+  * message. The Scala 3 parity test (`ArrowSchemaParitySpec` in encoder-spark) compares those bytes
+  * against `ArrowSchemaBuilders.schemaFor[T]` to confirm byte-identical output for the same input
+  * case class.
   *
   * Re-run when fixture types, Spark version, or Arrow version changes:
   * {{{
@@ -43,7 +43,8 @@ object ArrowSchemaParityFixtures {
       i32: Int,
       i64: Long,
       f32: Float,
-      f64: Double)
+      f64: Double
+  )
   case class Strings(s: String, b: Array[Byte])
   case class Decimals(s: BigDecimal, j: java.math.BigDecimal)
   // NOTE: `LocalTime` (TimeType) is rejected by Spark's serializer construction
@@ -57,7 +58,8 @@ object ArrowSchemaParityFixtures {
       st: SqlTimestamp,
       ldt: LocalDateTime,
       dur: Duration,
-      per: Period)
+      per: Period
+  )
   case class Optional(oi: Option[Int], os: Option[String], od: Option[LocalDate])
 
   // Nested shapes (Struct + List). Mirror the Scala 3 spec field-for-field.
@@ -79,12 +81,17 @@ object ArrowSchemaParityFixtures {
   /** Given a `StructType` (from `ExpressionEncoder[T]().schema`), produce the bytes Spark's
     * `ArrowSerializer[T]` would emit for the IPC-stream's schema message.
     */
-  private def schemaBytes(struct: StructType, timeZoneId: String, largeVarTypes: Boolean): Array[Byte] = {
+  private def schemaBytes(
+      struct: StructType,
+      timeZoneId: String,
+      largeVarTypes: Boolean
+  ): Array[Byte] = {
     val schema = ArrowUtils.toArrowSchema(
       struct,
       timeZoneId,
       errorOnDuplicatedFieldNames = true,
-      largeVarTypes = largeVarTypes)
+      largeVarTypes = largeVarTypes
+    )
     schema.serializeAsMessage()
   }
 
@@ -97,7 +104,11 @@ object ArrowSchemaParityFixtures {
     println(f"Wrote ${f.getPath} (${data.length}%4dB, ${f.length()}B on disk)")
   }
 
-  private def emit[T: ExpressionEncoder](dir: File, name: String, largeVarTypes: Boolean = false): Unit = {
+  private def emit[T: ExpressionEncoder](
+      dir: File,
+      name: String,
+      largeVarTypes: Boolean = false
+  ): Unit = {
     val struct = implicitly[ExpressionEncoder[T]].schema
     writeFixture(dir, name, schemaBytes(struct, "UTC", largeVarTypes))
   }

@@ -15,18 +15,19 @@ import protocatalyst.types.ProtoType
   * so this bridge is the seam that lets Spark's typed-encoder pipeline run with **zero Scala
   * reflection / no `TypeTag`**.
   *
-  * This is a plain recursive runtime function (per design doc D4): dispatch is on the
-  * `ProtoType` shape plus `clsTag.runtimeClass` (which disambiguates leaves that normalize to the
-  * same `ProtoType` — e.g. the unboxed/boxed split). Types `ProtoEncoder` supports but Spark
-  * cannot represent are rejected here at invocation (D3).
+  * This is a plain recursive runtime function (per design doc D4): dispatch is on the `ProtoType`
+  * shape plus `clsTag.runtimeClass` (which disambiguates leaves that normalize to the same
+  * `ProtoType` — e.g. the unboxed/boxed split). Types `ProtoEncoder` supports but Spark cannot
+  * represent are rejected here at invocation (D3).
   *
   * Scope: all leaf encoders (primitives unboxed+boxed, String, Binary, Scala/Java BigInt &
   * BigDecimal, Null, temporal: Date/LocalDate/Timestamp/Instant/LocalDateTime, Duration/Period,
   * CalendarInterval, Variant, Char/Varchar), nested `Product`, collections/Map/Option, tuples, and
-  * Scala 3 `enum`s. Beyond Spark's parity surface, types Spark's `encoderFor` *rejects* are added as
-  * String-backed `TransformingEncoder`s (UUID, OffsetDateTime, ZonedDateTime, and Scala 3 enums) —
-  * a defined superset, validated by self-consistent round-trips rather than a Spark golden. Types
-  * still rejected (D3): data-carrying ADTs (Spark has no sum-type), LocalTime, java.util.Date, UDTs.
+  * Scala 3 `enum`s. Beyond Spark's parity surface, types Spark's `encoderFor` *rejects* are added
+  * as String-backed `TransformingEncoder`s (UUID, OffsetDateTime, ZonedDateTime, and Scala 3 enums)
+  * — a defined superset, validated by self-consistent round-trips rather than a Spark golden. Types
+  * still rejected (D3): data-carrying ADTs (Spark has no sum-type), LocalTime, java.util.Date,
+  * UDTs.
   */
 object AgnosticEncoderBridge:
 
@@ -85,7 +86,8 @@ object AgnosticEncoderBridge:
         else reject(enc, "unexpected runtime class for DateType")
       case ProtoType.TimestampType =>
         if rc == classOf[java.time.Instant] then InstantEncoder(lenientSerialization = false)
-        else if rc == classOf[java.sql.Timestamp] then TimestampEncoder(lenientSerialization = false)
+        else if rc == classOf[java.sql.Timestamp] then
+          TimestampEncoder(lenientSerialization = false)
         // Beyond-Spark extensions: ProtoEncoder's lossy Timestamp default is upgraded here to a
         // lossless String-backed codec (ISO-8601 preserves the offset/zone a Timestamp would drop).
         else if rc == classOf[java.time.OffsetDateTime] then
@@ -93,12 +95,12 @@ object AgnosticEncoderBridge:
         else if rc == classOf[java.time.ZonedDateTime] then
           stringBackedEncoder(enc.clsTag, _.toString, s => java.time.ZonedDateTime.parse(s))
         else reject(enc, "extension timestamp (java.util.Date) — not yet bridged")
-      case ProtoType.TimestampNTZType    => LocalDateTimeEncoder
-      case ProtoType.DayTimeIntervalType => DayTimeIntervalEncoder
+      case ProtoType.TimestampNTZType      => LocalDateTimeEncoder
+      case ProtoType.DayTimeIntervalType   => DayTimeIntervalEncoder
       case ProtoType.YearMonthIntervalType => YearMonthIntervalEncoder
       case ProtoType.CalendarIntervalType  => CalendarIntervalEncoder
       case ProtoType.VariantType           => VariantEncoder
-      case ProtoType.TimeType(_) =>
+      case ProtoType.TimeType(_)           =>
         reject(enc, "LocalTime/TimeType — Spark 4.1 has no AgnosticEncoder for it")
       case ProtoType.CharType(n)    => CharEncoder(n)
       case ProtoType.VarcharType(n) => VarcharEncoder(n)
@@ -144,8 +146,9 @@ object AgnosticEncoderBridge:
   /** Faithful encoding for a *simple* Scala 3 `enum` (all-singleton). Spark has no Scala-3-enum
     * encoder, so we DEFINE the behavior (not parity): a `TransformingEncoder` over `StringEncoder`
     * whose codec round-trips the case name via `toString` / the companion's `valueOf`. The codec
-    * uses *Java* reflection (not the `scala.reflect.runtime` we replace), and runs only at ser/deser
-    * time. A bare `StringEncoder` would be lossy (deserialize would yield a `String`, not the enum).
+    * uses *Java* reflection (not the `scala.reflect.runtime` we replace), and runs only at
+    * ser/deser time. A bare `StringEncoder` would be lossy (deserialize would yield a `String`, not
+    * the enum).
     */
   private def scala3EnumEncoder(enc: ProtoEncoder[?]): AgnosticEncoder[?] =
     val enumClass = enc.clsTag.runtimeClass
@@ -161,8 +164,9 @@ object AgnosticEncoderBridge:
 
   /** A String-backed [[TransformingEncoder]] for a type Spark's own reflection does not encode (a
     * beyond-Spark extension we *define*, not parity). `encode`/`decode` are plain functions — no
-    * `scala.reflect.runtime` — run only at ser/deser time; storage is `StringEncoder`, and the codec
-    * makes the round-trip lossless (a bare `StringEncoder` would deserialize to `String`, not `T`).
+    * `scala.reflect.runtime` — run only at ser/deser time; storage is `StringEncoder`, and the
+    * codec makes the round-trip lossless (a bare `StringEncoder` would deserialize to `String`, not
+    * `T`).
     */
   private def stringBackedEncoder(
       clsTag: ClassTag[?],
@@ -188,7 +192,8 @@ object AgnosticEncoderBridge:
     )
 
   /** True when the encoder's runtime class is a JVM primitive (unboxed) — distinguishes
-    * `PrimitiveXEncoder` from `BoxedXEncoder` for ProtoTypes that both normalize to (e.g.) IntegerType.
+    * `PrimitiveXEncoder` from `BoxedXEncoder` for ProtoTypes that both normalize to (e.g.)
+    * IntegerType.
     */
   private def isUnboxed(enc: ProtoEncoder[?]): Boolean =
     enc.clsTag.runtimeClass.isPrimitive

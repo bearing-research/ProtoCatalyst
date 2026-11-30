@@ -41,7 +41,8 @@ case class Boxed(
     i: java.lang.Integer,
     l: java.lang.Long,
     f: java.lang.Float,
-    d: java.lang.Double)
+    d: java.lang.Double
+)
 case class Timed(id: Int, at: java.time.LocalTime)
 case class Scalars(
     s: String,
@@ -49,7 +50,8 @@ case class Scalars(
     dec: BigDecimal,
     jdec: java.math.BigDecimal,
     bi: BigInt,
-    jbi: java.math.BigInteger)
+    jbi: java.math.BigInteger
+)
 case class Temporal(
     ld: java.time.LocalDate,
     sd: java.sql.Date,
@@ -57,21 +59,24 @@ case class Temporal(
     ts: java.sql.Timestamp,
     ldt: java.time.LocalDateTime,
     dur: java.time.Duration,
-    per: java.time.Period)
+    per: java.time.Period
+)
 
 // M2 recursive corpus.
 case class Address(street: String, zip: Int)
 case class Opts(oi: Option[Int], os: Option[String], od: Option[java.time.LocalDate])
-case class Colls(ints: Seq[Int], strs: List[String], vec: Vector[Long], set: Set[Int], arr: Array[Double])
+case class Colls(
+    ints: Seq[Int],
+    strs: List[String],
+    vec: Vector[Long],
+    set: Set[Int],
+    arr: Array[Double]
+)
 case class Maps(m1: Map[String, Int], m2: Map[Int, String])
 case class Nested(id: Int, addr: Address)
 case class Wrapped(id: Int, nums: Seq[Option[Int]])
 // Collection/map/option OF a case class — the M2 ProtoEncoder gap fixed by the inline-given change.
-case class Deep(
-    id: Int,
-    tags: Seq[Address],
-    lookup: Map[String, Address],
-    maybe: Option[Address])
+case class Deep(id: Int, tags: Seq[Address], lookup: Map[String, Address], maybe: Option[Address])
 // Tuples (Spark ProductEncoder with _1/_2/… fields): top-level and as fields.
 case class HasTuple(id: Int, pair: (String, Int), triple: (Long, Boolean, Double))
 // Tuple whose element is a *case class* — exercises the generic Mirror path (the explicit tuple
@@ -86,10 +91,12 @@ case class MoreColls(
     cseq: scala.collection.Seq[Int],
     lset: scala.collection.immutable.ListSet[Int],
     arrS: Array[String],
-    arrA: Array[Address])
+    arrA: Array[Address]
+)
 case class SparkLeaves(
     dec: org.apache.spark.sql.types.Decimal,
-    ci: org.apache.spark.unsafe.types.CalendarInterval)
+    ci: org.apache.spark.unsafe.types.CalendarInterval
+)
 case class Box[A](value: A, items: Seq[A])
 case class JavaEnums(day: java.time.DayOfWeek, unit: java.util.concurrent.TimeUnit)
 object Level extends Enumeration {
@@ -103,7 +110,8 @@ case class NestedColls(
     grid: Seq[Seq[Int]],
     oo: Option[Option[String]],
     mo: Map[String, Seq[Address]],
-    os: Option[Seq[Address]])
+    os: Option[Seq[Address]]
+)
 
 object AgnosticParityFixtures {
 
@@ -112,8 +120,8 @@ object AgnosticParityFixtures {
     *
     * Every field of every node is rendered except closures (`Codec` providers, the outer-pointer
     * function itself — only its presence). Library classes (`scala.*`, `java.*`) are rendered by
-    * full name, so `collection.Seq` and `immutable.Seq` differ; user classes by simple name, because
-    * the corpus lives in a different package on each side of the 2.13/Scala-3 boundary.
+    * full name, so `collection.Seq` and `immutable.Seq` differ; user classes by simple name,
+    * because the corpus lives in a different package on each side of the 2.13/Scala-3 boundary.
     */
   def cname(c: Class[_]): String =
     if (c.getName.startsWith("scala.") || c.getName.startsWith("java.")) c.getName
@@ -122,10 +130,11 @@ object AgnosticParityFixtures {
   def canonical(e: AgnosticEncoder[_]): String = e match {
     case p: ProductEncoder[_] =>
       "Product[" + cname(p.clsTag.runtimeClass) + "](" +
-        p.fields.map(field).mkString(",") + ")" + (if (p.outerPointerGetter.isDefined) "^outer" else "")
-    case o: OptionEncoder[_]       => "Option[" + canonical(o.elementEncoder) + "]"
-    case a: ArrayEncoder[_]        => "Array[" + canonical(a.element) + ",cn=" + a.containsNull + "]"
-    case i: IterableEncoder[_, _]  =>
+        p.fields.map(field).mkString(",") + ")" + (if (p.outerPointerGetter.isDefined) "^outer"
+                                                   else "")
+    case o: OptionEncoder[_]      => "Option[" + canonical(o.elementEncoder) + "]"
+    case a: ArrayEncoder[_]       => "Array[" + canonical(a.element) + ",cn=" + a.containsNull + "]"
+    case i: IterableEncoder[_, _] =>
       "Iterable[" + cname(i.clsTag.runtimeClass) + "," + canonical(i.element) +
         ",cn=" + i.containsNull + ",len=" + i.lenientSerialization + "]"
     case m: MapEncoder[_, _, _] =>
@@ -133,7 +142,7 @@ object AgnosticParityFixtures {
         canonical(m.valueEncoder) + ",vcn=" + m.valueContainsNull + "]"
     // Parametric leaves: capture precision/scale and lenientSerialization so the dump is rigorous.
     case d: ScalaDecimalEncoder => "ScalaDecimal(" + d.dt.precision + "," + d.dt.scale + ")"
-    case d: JavaDecimalEncoder =>
+    case d: JavaDecimalEncoder  =>
       "JavaDecimal(" + d.dt.precision + "," + d.dt.scale + ",len=" + d.lenientSerialization + ")"
     case d: SparkDecimalEncoder => "SparkDecimal(" + d.dt.precision + "," + d.dt.scale + ")"
     case e: DateEncoder         => "Date(len=" + e.lenientSerialization + ")"
@@ -141,19 +150,19 @@ object AgnosticParityFixtures {
     case e: TimestampEncoder    => "Timestamp(len=" + e.lenientSerialization + ")"
     case e: InstantEncoder      => "Instant(len=" + e.lenientSerialization + ")"
     // Via the data type: newer Spark replaced the `length` member with a `dt`; both have it.
-    case c: CharEncoder         => "Char(" + c.dataType.asInstanceOf[CharType].length + ")"
-    case v: VarcharEncoder      => "Varchar(" + v.dataType.asInstanceOf[VarcharType].length + ")"
-    case j: JavaEnumEncoder[_]  => "JavaEnum[" + cname(j.clsTag.runtimeClass) + "]"
+    case c: CharEncoder            => "Char(" + c.dataType.asInstanceOf[CharType].length + ")"
+    case v: VarcharEncoder         => "Varchar(" + v.dataType.asInstanceOf[VarcharType].length + ")"
+    case j: JavaEnumEncoder[_]     => "JavaEnum[" + cname(j.clsTag.runtimeClass) + "]"
     case s: ScalaEnumEncoder[_, _] =>
       "ScalaEnum[" + cname(s.parent) + "," + cname(s.clsTag.runtimeClass) + "]"
     case t: TransformingEncoder[_, _] =>
       "Transforming[" + cname(t.clsTag.runtimeClass) + "," + canonical(t.transformed) + "]"
-    case u: UDTEncoder[_]       => "UDT[" + u.udt.getClass.getSimpleName + "]"
+    case u: UDTEncoder[_] => "UDT[" + u.udt.getClass.getSimpleName + "]"
     // A parametric leaf not matched above renders its parameters (`LocalTimeEncoder(precision)`
     // since Spark 4.3; a case object before).
     case leaf: Product if leaf.productArity > 0 =>
       leaf.getClass.getSimpleName + leaf.productIterator.mkString("(", ",", ")")
-    case leaf                   => leaf.getClass.getSimpleName.stripSuffix("$")
+    case leaf => leaf.getClass.getSimpleName.stripSuffix("$")
   }
 
   private def field(f: EncoderField): String =
@@ -177,38 +186,102 @@ object AgnosticParityFixtures {
     def w(name: String, hex: String): Unit = write(dir, name, hex, "row")
     w("Person", rowHex(Person(7, "alice", active = true, score = 1.5)))
     w("Primitives", rowHex(Primitives(true, 1, 2, 3, 4L, 5.0f, 6.0)))
-    w("Boxed", rowHex(Boxed(java.lang.Boolean.TRUE, java.lang.Byte.valueOf(1.toByte),
-      java.lang.Short.valueOf(2.toShort), java.lang.Integer.valueOf(3), java.lang.Long.valueOf(4L),
-      java.lang.Float.valueOf(5.0f), java.lang.Double.valueOf(6.0))))
+    w(
+      "Boxed",
+      rowHex(
+        Boxed(
+          java.lang.Boolean.TRUE,
+          java.lang.Byte.valueOf(1.toByte),
+          java.lang.Short.valueOf(2.toShort),
+          java.lang.Integer.valueOf(3),
+          java.lang.Long.valueOf(4L),
+          java.lang.Float.valueOf(5.0f),
+          java.lang.Double.valueOf(6.0)
+        )
+      )
+    )
     w("BoxedNull", rowHex(Boxed(null, null, null, null, null, null, null)))
-    w("Scalars", rowHex(Scalars("s", Array[Byte](1, 2), BigDecimal("1.5"),
-      new java.math.BigDecimal("2.5"), BigInt(7), java.math.BigInteger.valueOf(8))))
-    w("Temporal", rowHex(Temporal(java.time.LocalDate.of(2026, 1, 2),
-      java.sql.Date.valueOf("2026-01-02"), java.time.Instant.parse("2026-01-02T03:04:05Z"),
-      new java.sql.Timestamp(1767323045123L), java.time.LocalDateTime.of(2026, 1, 2, 3, 4, 5),
-      java.time.Duration.ofSeconds(90), java.time.Period.of(1, 2, 0))))
+    w(
+      "Scalars",
+      rowHex(
+        Scalars(
+          "s",
+          Array[Byte](1, 2),
+          BigDecimal("1.5"),
+          new java.math.BigDecimal("2.5"),
+          BigInt(7),
+          java.math.BigInteger.valueOf(8)
+        )
+      )
+    )
+    w(
+      "Temporal",
+      rowHex(
+        Temporal(
+          java.time.LocalDate.of(2026, 1, 2),
+          java.sql.Date.valueOf("2026-01-02"),
+          java.time.Instant.parse("2026-01-02T03:04:05Z"),
+          new java.sql.Timestamp(1767323045123L),
+          java.time.LocalDateTime.of(2026, 1, 2, 3, 4, 5),
+          java.time.Duration.ofSeconds(90),
+          java.time.Period.of(1, 2, 0)
+        )
+      )
+    )
     w("Opts", rowHex(Opts(Some(1), Some("y"), Some(java.time.LocalDate.of(2026, 5, 31)))))
     w("OptsNone", rowHex(Opts(None, None, None)))
     w("Colls", rowHex(Colls(Seq(1, 2), List("a", "b"), Vector(3L), Set(4, 5), Array(6.0, 7.0))))
     w("Maps", rowHex(Maps(Map("a" -> 1, "b" -> 2), Map(1 -> "x"))))
     w("Nested", rowHex(Nested(1, Address("Main St", 90210))))
     w("Wrapped", rowHex(Wrapped(1, Seq(Some(1), None, Some(3)))))
-    w("Deep", rowHex(Deep(9, Seq(Address("A", 1), Address("B", 2)), Map("home" -> Address("C", 3)),
-      Some(Address("D", 4)))))
+    w(
+      "Deep",
+      rowHex(
+        Deep(
+          9,
+          Seq(Address("A", 1), Address("B", 2)),
+          Map("home" -> Address("C", 3)),
+          Some(Address("D", 4))
+        )
+      )
+    )
     w("Tuple3", rowHex((1, "x", 2.5)))
     w("HasTuple", rowHex(HasTuple(3, ("k", 5), (7L, true, 2.5))))
     w("HasTupleCC", rowHex(HasTupleCC(3, ("k", Address("Elm", 11)))))
-    w("MoreColls", rowHex(MoreColls(IndexedSeq(1, 2), scala.collection.mutable.ArrayBuffer("a"),
-      scala.collection.Seq(3), scala.collection.immutable.ListSet(4, 5), Array("x", null), Array(a))))
-    w("SparkLeaves", rowHex(SparkLeaves(org.apache.spark.sql.types.Decimal(BigDecimal("12.5")),
-      new org.apache.spark.unsafe.types.CalendarInterval(1, 2, 3L))))
+    w(
+      "MoreColls",
+      rowHex(
+        MoreColls(
+          IndexedSeq(1, 2),
+          scala.collection.mutable.ArrayBuffer("a"),
+          scala.collection.Seq(3),
+          scala.collection.immutable.ListSet(4, 5),
+          Array("x", null),
+          Array(a)
+        )
+      )
+    )
+    w(
+      "SparkLeaves",
+      rowHex(
+        SparkLeaves(
+          org.apache.spark.sql.types.Decimal(BigDecimal("12.5")),
+          new org.apache.spark.unsafe.types.CalendarInterval(1, 2, 3L)
+        )
+      )
+    )
     w("BoxInt", rowHex(Box(1, Seq(2, 3))))
-    w("JavaEnums", rowHex(JavaEnums(java.time.DayOfWeek.FRIDAY, java.util.concurrent.TimeUnit.SECONDS)))
+    w(
+      "JavaEnums",
+      rowHex(JavaEnums(java.time.DayOfWeek.FRIDAY, java.util.concurrent.TimeUnit.SECONDS))
+    )
     w("ScalaEnum", rowHex(ScalaEnum(Level.High)))
     w("ValueClass", rowHex(ValueClass(1, Meters(2.5))))
     w("Timed", rowHex(Timed(1, java.time.LocalTime.of(12, 34, 56, 789000000))))
-    w("NestedColls", rowHex(NestedColls(Seq(Seq(1, 2), Seq()), Some(None), Map("k" -> Seq(a)),
-      Some(Seq(a)))))
+    w(
+      "NestedColls",
+      rowHex(NestedColls(Seq(Seq(1, 2), Seq()), Some(None), Map("k" -> Seq(a)), Some(Seq(a))))
+    )
   }
 
   private def write(dir: File, name: String, dump: String, ext: String = "agnostic"): Unit = {
@@ -226,7 +299,9 @@ object AgnosticParityFixtures {
     val in = classOf[SQLConf].getClassLoader.getResourceAsStream("spark-version-info.properties")
     try props.load(in)
     finally in.close()
-    Seq("version", "revision", "branch", "date").map(k => s"$k=${props.getProperty(k)}").mkString("\n")
+    Seq("version", "revision", "branch", "date")
+      .map(k => s"$k=${props.getProperty(k)}")
+      .mkString("\n")
   }
 
   def main(args: Array[String]): Unit = {

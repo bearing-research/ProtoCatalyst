@@ -24,8 +24,8 @@ import org.apache.spark.unsafe.types.{CalendarInterval, VariantVal}
   * Inside Spark there is no second backend and no second IR — `AgnosticEncoder` already *is*
   * Spark's reflection-free encoder description. So the upstream `deriveAgnosticEncoder[T]` is a
   * *single* macro that emits `AgnosticEncoder` nodes directly, never discarding the information the
-  * bridge has to recover. This object is that single pass, written with
-  * `Mirror`s and implicit resolution.
+  * bridge has to recover. This object is that single pass, written with `Mirror`s and implicit
+  * resolution.
   *
   * It produces structurally identical `AgnosticEncoder`s to Spark's reflective `encoderFor`;
   * `AgnosticDerivationSpec` and `MirrorDerivationAuditSpec` assert that against the Spark-generated
@@ -45,8 +45,9 @@ import org.apache.spark.unsafe.types.{CalendarInterval, VariantVal}
 object AgnosticDerivation:
 
   /** Derive `AgnosticEncoder[T]` for a product (case class / tuple) or sum (Scala 3 enum) from its
-    * `Mirror` — no `TypeTag`, no reflection. Leaf types resolve through the `given`s below. With this form
-    * upstream, this is the entry `ExpressionEncoder.apply[T]()` would call in place of `encoderFor`.
+    * `Mirror` — no `TypeTag`, no reflection. Leaf types resolve through the `given`s below. With
+    * this form upstream, this is the entry `ExpressionEncoder.apply[T]()` would call in place of
+    * `encoderFor`.
     */
   inline def deriveAgnosticEncoder[T](using m: Mirror.Of[T]): AgnosticEncoder[T] =
     inline m match

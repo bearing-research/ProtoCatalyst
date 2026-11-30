@@ -6,9 +6,9 @@ import protocatalyst.encoder.spark.tpch.{Schemas, TblParser}
 
 /** Shared TPC-H data loader for JMH benchmarks (Scala 3 side).
   *
-  * Each table is loaded eagerly into a `Vector` so the inner JMH benchmark loop can index in
-  * O(1) without paying I/O cost. Sample size capped at `SAMPLE_LIMIT` to keep heap reasonable
-  * across JMH iterations.
+  * Each table is loaded eagerly into a `Vector` so the inner JMH benchmark loop can index in O(1)
+  * without paying I/O cost. Sample size capped at `SAMPLE_LIMIT` to keep heap reasonable across JMH
+  * iterations.
   *
   * Expects `data/tpch/sf-<sf>/<table>.tbl` to exist at the project root. Regenerate via
   * `./scripts/gen-tpch.sh <sf>`.
@@ -16,7 +16,8 @@ import protocatalyst.encoder.spark.tpch.{Schemas, TblParser}
 object TpchData:
 
   /** Hard cap on rows materialized per table per benchmark, to keep memory predictable. JMH
-    * benchmarks index modulo this. */
+    * benchmarks index modulo this.
+    */
   val SAMPLE_LIMIT: Int = 10_000
 
   def dataRoot(sf: String): Path = Paths.get(s"data/tpch/sf-$sf")

@@ -8,10 +8,10 @@ import scala.collection.mutable.ArrayBuffer
 
 import protocatalyst.benchmark.tpch.Schemas._
 
-/** Pipe-delimited `.tbl` parser, Scala 2.13 mirror of
- * `encoder-spark/.../tpch/TblParser.scala`. The format is identical; both files must stay
- * structurally aligned. Used by the Scala-2.13 side of the JMH encoder benchmark.
- */
+/** Pipe-delimited `.tbl` parser, Scala 2.13 mirror of `encoder-spark/.../tpch/TblParser.scala`. The
+  * format is identical; both files must stay structurally aligned. Used by the Scala-2.13 side of
+  * the JMH encoder benchmark.
+  */
 object TblParser {
 
   private final val DELIMITER = '|'
@@ -70,19 +70,37 @@ object TblParser {
   def parseOrders(line: String): Orders = {
     val f = splitFields(line, 9)
     Orders(
-      f(0).toLong, f(1).toLong, f(2), BigDecimal(f(3)), LocalDate.parse(f(4)),
-      f(5), f(6), f(7).toInt, f(8)
+      f(0).toLong,
+      f(1).toLong,
+      f(2),
+      BigDecimal(f(3)),
+      LocalDate.parse(f(4)),
+      f(5),
+      f(6),
+      f(7).toInt,
+      f(8)
     )
   }
 
   def parseLineitem(line: String): Lineitem = {
     val f = splitFields(line, 16)
     Lineitem(
-      f(0).toLong, f(1).toLong, f(2).toLong, f(3).toInt,
-      BigDecimal(f(4)), BigDecimal(f(5)), BigDecimal(f(6)), BigDecimal(f(7)),
-      f(8), f(9),
-      LocalDate.parse(f(10)), LocalDate.parse(f(11)), LocalDate.parse(f(12)),
-      f(13), f(14), f(15)
+      f(0).toLong,
+      f(1).toLong,
+      f(2).toLong,
+      f(3).toInt,
+      BigDecimal(f(4)),
+      BigDecimal(f(5)),
+      BigDecimal(f(6)),
+      BigDecimal(f(7)),
+      f(8),
+      f(9),
+      LocalDate.parse(f(10)),
+      LocalDate.parse(f(11)),
+      LocalDate.parse(f(12)),
+      f(13),
+      f(14),
+      f(15)
     )
   }
 

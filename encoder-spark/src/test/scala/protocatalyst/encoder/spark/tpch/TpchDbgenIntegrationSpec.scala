@@ -7,9 +7,9 @@ import munit.FunSuite
 import protocatalyst.encoder.spark.UnsafeRowSerializer
 
 /** Integration smoke against real `dbgen` SF=0.01 output. Validates that:
-  *  - The `.tbl` parser handles real-world variants (no trailing decimal zeros, embedded
-  *    punctuation in comment fields, etc.).
-  *  - `UnsafeRowSerializer` round-trips every row of every table at the smoke scale.
+  *   - The `.tbl` parser handles real-world variants (no trailing decimal zeros, embedded
+  *     punctuation in comment fields, etc.).
+  *   - `UnsafeRowSerializer` round-trips every row of every table at the smoke scale.
   *
   * Skips itself if `data/tpch/sf-0.01/` is not present. Regenerate with:
   * {{{

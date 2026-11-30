@@ -9,16 +9,17 @@ import protocatalyst.encoder.spark.tpch.Schemas.*
 /** Multi-tenant derivation experiment — the **compile-time** side.
   *
   * Models a long-lived, multi-threaded JVM that builds typed `Dataset`s concurrently (e.g. a
-  * query-serving service on a shared `SparkSession`; REPORT §9d), where `S` concurrent sessions each
-  * service a stream of typed requests, every request deriving an `ExpressionEncoder[T]` via the *real public
-  * injection path* — `ExpressionEncoder(AgnosticEncoderBridge.toAgnostic(ProtoEncoder.derived[T]))`,
-  * the no-`TypeTag` overload (no `ScalaReflection`, no global lock). Requests cycle over the 8 TPC-H
-  * types so no per-type cache could mask the cost.
+  * query-serving service on a shared `SparkSession`; REPORT §9d), where `S` concurrent sessions
+  * each service a stream of typed requests, every request deriving an `ExpressionEncoder[T]` via
+  * the *real public injection path* —
+  * `ExpressionEncoder(AgnosticEncoderBridge.toAgnostic(ProtoEncoder.derived[T]))`, the no-`TypeTag`
+  * overload (no `ScalaReflection`, no global lock). Requests cycle over the 8 TPC-H types so no
+  * per-type cache could mask the cost.
   *
   * Reports, per session count, aggregate throughput (derivations/sec) and request latency
   * percentiles (p50/p99, microseconds). The lock-free counterpart to
   * `org.apache.spark.sql.protocatalyst.MultiTenantDerivation` (Scala 2.13, reflective). Run:
-  * {{{ sbt 'benchmarks/runMain protocatalyst.bench.MultiTenantDerivation' }}}
+  * {{{sbt 'benchmarks/runMain protocatalyst.bench.MultiTenantDerivation'}}}
   */
 object MultiTenantDerivation:
 

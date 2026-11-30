@@ -20,7 +20,6 @@ import protocatalyst.encoder.spark.ParityCanonical.canonical
   */
 class AgnosticEncoderBridgeSpec extends FunSuite:
 
-
   // The shared canonical dump (`ParityCanonical`, the same yardstick as the 2.13 generator).
   private def loadGolden(name: String): String =
     val path = Paths.get("encoder-spark/src/test/resources/agnostic-parity", s"$name.agnostic")
@@ -31,13 +30,16 @@ class AgnosticEncoderBridgeSpec extends FunSuite:
       )
     new String(Files.readAllBytes(path)).trim
 
-  /** Derive `T` at compile time, lower via the bridge, assert the canonical dump matches the
-    * Scala 2.13 golden. `inline` because `ProtoEncoder.derived` needs the `Mirror` at the call site.
+  /** Derive `T` at compile time, lower via the bridge, assert the canonical dump matches the Scala
+    * 2.13 golden. `inline` because `ProtoEncoder.derived` needs the `Mirror` at the call site.
     */
   private inline def assertParity[T](name: String)(using
       m: scala.deriving.Mirror.Of[T]
   ): Unit =
-    assertEquals(canonical(AgnosticEncoderBridge.toAgnostic(ProtoEncoder.derived[T])), loadGolden(name))
+    assertEquals(
+      canonical(AgnosticEncoderBridge.toAgnostic(ProtoEncoder.derived[T])),
+      loadGolden(name)
+    )
 
   test("structural parity: Person (flat)"):
     assertParity[Person]("Person")
@@ -51,7 +53,9 @@ class AgnosticEncoderBridgeSpec extends FunSuite:
   test("structural parity: Scalars (String/Binary/Scala+Java Decimal/BigInt)"):
     assertParity[Scalars]("Scalars")
 
-  test("structural parity: Temporal (Date/LocalDate/Timestamp/Instant/LocalDateTime/Duration/Period)"):
+  test(
+    "structural parity: Temporal (Date/LocalDate/Timestamp/Instant/LocalDateTime/Duration/Period)"
+  ):
     assertParity[Temporal]("Temporal")
 
   test("structural parity: Opts (Option of leaves)"):
@@ -108,7 +112,9 @@ class AgnosticEncoderBridgeSpec extends FunSuite:
     val ours = AgnosticEncoderBridge.toAgnostic(summon[ProtoEncoder[java.time.ZonedDateTime]])
     assertEquals(canonical(ours), "Transforming[java.time.ZonedDateTime,StringEncoder]")
 
-  test("ExpressionEncoder builds from our AgnosticEncoder; schema is reflection-free & Spark-correct"):
+  test(
+    "ExpressionEncoder builds from our AgnosticEncoder; schema is reflection-free & Spark-correct"
+  ):
     val ours = AgnosticEncoderBridge.toAgnostic(ProtoEncoder.derived[Person])
     val enc = ExpressionEncoder(ours)
     // The schema (DataType) is reflection-free — sanity that the encoder is well-formed and that

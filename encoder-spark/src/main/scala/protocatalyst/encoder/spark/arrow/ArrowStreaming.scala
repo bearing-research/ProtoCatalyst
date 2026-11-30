@@ -9,8 +9,8 @@ import org.apache.arrow.vector.ipc.ArrowStreamWriter
 /** Streaming wrapper that produces Arrow IPC byte-batches from an input iterator.
   *
   * Mirrors Spark Connect's `ArrowSerializer.serialize(...)` (in `sql/connect/common/`). Each
-  * yielded `Array[Byte]` is a self-contained Arrow IPC stream: schema message + one record batch
-  * + EOS marker. This is the wire format Spark Connect's gRPC layer puts on the wire.
+  * yielded `Array[Byte]` is a self-contained Arrow IPC stream: schema message + one record batch +
+  * EOS marker. This is the wire format Spark Connect's gRPC layer puts on the wire.
   *
   * Batch rollover:
   *   - On every append, increment row count and (every `batchSizeCheckInterval` rows) check
@@ -39,8 +39,8 @@ object ArrowStreaming:
     val ser = ArrowRowSerializer.derived[T](allocator, timeZoneId, largeVarTypes)
     serializeWith(ser, input, maxRecordsPerBatch, maxBatchSize, batchSizeCheckInterval)
 
-  /** Spark-default config: 4096 rows/batch, 16 KB/batch, UTC, no LargeUtf8/LargeBinary,
-    * check size every 128 rows.
+  /** Spark-default config: 4096 rows/batch, 16 KB/batch, UTC, no LargeUtf8/LargeBinary, check size
+    * every 128 rows.
     */
   inline def serialize[T](
       input: Iterator[T],
@@ -48,8 +48,8 @@ object ArrowStreaming:
   ): CloseableIteratorLike[Array[Byte]] =
     serialize[T](input, allocator, 4096, 16L * 1024, "UTC", false, 128)
 
-  /** Stream over a pre-built serializer. The wrapper takes ownership: closing the returned
-    * iterator also closes the serializer.
+  /** Stream over a pre-built serializer. The wrapper takes ownership: closing the returned iterator
+    * also closes the serializer.
     */
   def serializeWith[T](
       ser: ArrowRowSerializer[T],

@@ -5,21 +5,22 @@ import java.lang.management.ManagementFactory
 import org.apache.spark.sql.{Dataset, Encoder, SparkSession}
 import org.apache.spark.sql.catalyst.encoders.ExpressionEncoder
 
-/** Baseline half of the real-query benchmark: a **short-lived Spark driver** whose typed `Dataset[T]`
- * encoders come from Spark's reflective `ScalaReflection.encoderFor` (Scala 2.13, stock Spark).
- *
- * The Scala 3 half — same workload, same data, encoders from compile-time derivation — is
- * `benchmarks/.../bench/tpch/QueryColdStartProto.scala`. Both print the same CSV rows; the driver
- * script `scripts/query-bench.sh` runs each in fresh JVMs and aggregates.
- *
- * Why a whole process rather than JMH: the cost this benchmark is about (reflective universe init +
- * per-type derivation, both once per JVM) is *by construction* invisible to a warmed-up in-JVM
- * harness. What an end user feels is the wall clock of the job, so that is what is measured — with
- * a phase breakdown so the difference is attributable rather than magic.
- *
- * Usage: {{{ java -cp <benchmarkSpark runtime cp> protocatalyst.benchmark.tpch.QueryColdStartBaseline
- *            <sf> <q6|wide> <steadyIters> }}}
- */
+/** Baseline half of the real-query benchmark: a **short-lived Spark driver** whose typed
+  * `Dataset[T]` encoders come from Spark's reflective `ScalaReflection.encoderFor` (Scala 2.13,
+  * stock Spark).
+  *
+  * The Scala 3 half — same workload, same data, encoders from compile-time derivation — is
+  * `benchmarks/.../bench/tpch/QueryColdStartProto.scala`. Both print the same CSV rows; the driver
+  * script `scripts/query-bench.sh` runs each in fresh JVMs and aggregates.
+  *
+  * Why a whole process rather than JMH: the cost this benchmark is about (reflective universe init
+  * + per-type derivation, both once per JVM) is *by construction* invisible to a warmed-up in-JVM
+  * harness. What an end user feels is the wall clock of the job, so that is what is measured — with
+  * a phase breakdown so the difference is attributable rather than magic.
+  *
+  * Usage: {{{ java -cp <benchmarkSpark runtime cp>
+  * protocatalyst.benchmark.tpch.QueryColdStartBaseline <sf> <q6|wide> <steadyIters> }}}
+  */
 object QueryColdStartBaseline {
 
   def main(args: Array[String]): Unit = {
@@ -117,7 +118,9 @@ object QueryColdStartBaseline {
 
     val tBuild0 = System.nanoTime()
     val ds: Dataset[Schemas.Lineitem] =
-      spark.read.parquet(s"${TpchQueries.parquetDir(sf)}/lineitem.parquet").as[Schemas.Lineitem](enc)
+      spark.read
+        .parquet(s"${TpchQueries.parquetDir(sf)}/lineitem.parquet")
+        .as[Schemas.Lineitem](enc)
     val filtered = ds.filter { l =>
       !l.shipdate.isBefore(from) &&
       l.shipdate.isBefore(to) &&
@@ -141,8 +144,9 @@ object QueryColdStartBaseline {
   }
 
   /** Many-types pipeline: a job that touches all 8 TPC-H tables as typed Datasets. Reflective
-   * derivation is per-type (and serialized on a global lock), so this is where a realistic
-   * multi-table job diverges from a single-type microbenchmark. */
+    * derivation is per-type (and serialized on a global lock), so this is where a realistic
+    * multi-table job diverges from a single-type microbenchmark.
+    */
   private def runWide(
       spark: SparkSession,
       sf: String,
@@ -165,13 +169,31 @@ object QueryColdStartBaseline {
 
     val tBuild0 = System.nanoTime()
     val counts: Seq[() => Long] = Seq(
-      () => spark.read.parquet(s"$dir/lineitem.parquet").as(eLineitem).filter(_.quantity > BigDecimal(1)).count(),
-      () => spark.read.parquet(s"$dir/orders.parquet").as(eOrders).filter(_.orderstatus != "X").count(),
-      () => spark.read.parquet(s"$dir/customer.parquet").as(eCustomer).filter(_.acctbal > BigDecimal(-1)).count(),
+      () =>
+        spark.read
+          .parquet(s"$dir/lineitem.parquet")
+          .as(eLineitem)
+          .filter(_.quantity > BigDecimal(1))
+          .count(),
+      () =>
+        spark.read.parquet(s"$dir/orders.parquet").as(eOrders).filter(_.orderstatus != "X").count(),
+      () =>
+        spark.read
+          .parquet(s"$dir/customer.parquet")
+          .as(eCustomer)
+          .filter(_.acctbal > BigDecimal(-1))
+          .count(),
       () => spark.read.parquet(s"$dir/part.parquet").as(ePart).filter(_.size > 0).count(),
-      () => spark.read.parquet(s"$dir/supplier.parquet").as(eSupplier).filter(_.nationkey >= 0L).count(),
-      () => spark.read.parquet(s"$dir/partsupp.parquet").as(ePartsupp).filter(_.availqty >= 0).count(),
-      () => spark.read.parquet(s"$dir/nation.parquet").as(eNation).filter(_.nationkey >= 0L).count(),
+      () =>
+        spark.read
+          .parquet(s"$dir/supplier.parquet")
+          .as(eSupplier)
+          .filter(_.nationkey >= 0L)
+          .count(),
+      () =>
+        spark.read.parquet(s"$dir/partsupp.parquet").as(ePartsupp).filter(_.availqty >= 0).count(),
+      () =>
+        spark.read.parquet(s"$dir/nation.parquet").as(eNation).filter(_.nationkey >= 0L).count(),
       () => spark.read.parquet(s"$dir/region.parquet").as(eRegion).filter(_.regionkey >= 0L).count()
     )
     val buildMs = (System.nanoTime() - tBuild0) / 1e6

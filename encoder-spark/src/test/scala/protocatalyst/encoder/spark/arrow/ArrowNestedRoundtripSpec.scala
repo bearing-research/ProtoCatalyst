@@ -71,7 +71,8 @@ class ArrowNestedRoundtripSpec extends FunSuite:
     val recs = List(Line(Point(1, 2), Point(3, 4)), Line(Point(0, 0), Point(-1, -1)))
     val alloc = new RootAllocator(Long.MaxValue)
     try
-      val got = roundtrip(recs, ArrowRowSerializer.derived[Line](alloc), ArrowRowDeserializer.derived[Line])
+      val got =
+        roundtrip(recs, ArrowRowSerializer.derived[Line](alloc), ArrowRowDeserializer.derived[Line])
       assertEquals(got, recs)
     finally alloc.close()
 
@@ -83,15 +84,21 @@ class ArrowNestedRoundtripSpec extends FunSuite:
     )
     val alloc = new RootAllocator(Long.MaxValue)
     try
-      val got = roundtrip(recs, ArrowRowSerializer.derived[Tagged](alloc), ArrowRowDeserializer.derived[Tagged])
+      val got = roundtrip(
+        recs,
+        ArrowRowSerializer.derived[Tagged](alloc),
+        ArrowRowDeserializer.derived[Tagged]
+      )
       assertEquals(got, recs)
     finally alloc.close()
 
   test("Nums: list<int> (non-null elements)"):
-    val recs = List(Nums(1, Seq(1, 2, 3)), Nums(2, Seq.empty), Nums(3, Seq(Int.MinValue, 0, Int.MaxValue)))
+    val recs =
+      List(Nums(1, Seq(1, 2, 3)), Nums(2, Seq.empty), Nums(3, Seq(Int.MinValue, 0, Int.MaxValue)))
     val alloc = new RootAllocator(Long.MaxValue)
     try
-      val got = roundtrip(recs, ArrowRowSerializer.derived[Nums](alloc), ArrowRowDeserializer.derived[Nums])
+      val got =
+        roundtrip(recs, ArrowRowSerializer.derived[Nums](alloc), ArrowRowDeserializer.derived[Nums])
       assertEquals(got, recs)
     finally alloc.close()
 
@@ -103,7 +110,11 @@ class ArrowNestedRoundtripSpec extends FunSuite:
     )
     val alloc = new RootAllocator(Long.MaxValue)
     try
-      val got = roundtrip(recs, ArrowRowSerializer.derived[Squad](alloc), ArrowRowDeserializer.derived[Squad])
+      val got = roundtrip(
+        recs,
+        ArrowRowSerializer.derived[Squad](alloc),
+        ArrowRowDeserializer.derived[Squad]
+      )
       assertEquals(got, recs)
     finally alloc.close()
 
@@ -111,7 +122,11 @@ class ArrowNestedRoundtripSpec extends FunSuite:
     val recs = List(Holder(1, Tagged(10, Seq("p", "q"))), Holder(2, Tagged(20, Seq.empty)))
     val alloc = new RootAllocator(Long.MaxValue)
     try
-      val got = roundtrip(recs, ArrowRowSerializer.derived[Holder](alloc), ArrowRowDeserializer.derived[Holder])
+      val got = roundtrip(
+        recs,
+        ArrowRowSerializer.derived[Holder](alloc),
+        ArrowRowDeserializer.derived[Holder]
+      )
       assertEquals(got, recs)
     finally alloc.close()
 
@@ -119,7 +134,11 @@ class ArrowNestedRoundtripSpec extends FunSuite:
     val recs = List(OptList(1, Some(Seq(1, 2, 3))), OptList(2, None), OptList(3, Some(Seq.empty)))
     val alloc = new RootAllocator(Long.MaxValue)
     try
-      val got = roundtrip(recs, ArrowRowSerializer.derived[OptList](alloc), ArrowRowDeserializer.derived[OptList])
+      val got = roundtrip(
+        recs,
+        ArrowRowSerializer.derived[OptList](alloc),
+        ArrowRowDeserializer.derived[OptList]
+      )
       assertEquals(got, recs)
     finally alloc.close()
 
@@ -127,7 +146,8 @@ class ArrowNestedRoundtripSpec extends FunSuite:
     val recs = List(Vecs(1, Vector(1L, 2L, 3L)), Vecs(2, Vector.empty))
     val alloc = new RootAllocator(Long.MaxValue)
     try
-      val got = roundtrip(recs, ArrowRowSerializer.derived[Vecs](alloc), ArrowRowDeserializer.derived[Vecs])
+      val got =
+        roundtrip(recs, ArrowRowSerializer.derived[Vecs](alloc), ArrowRowDeserializer.derived[Vecs])
       assertEquals(got, recs)
       assert(got.head.vs.isInstanceOf[Vector[?]])
     finally alloc.close()
@@ -136,23 +156,34 @@ class ArrowNestedRoundtripSpec extends FunSuite:
     val recs = List(Dict(1, Map("a" -> 1, "b" -> 2)), Dict(2, Map.empty), Dict(3, Map("k" -> 9)))
     val alloc = new RootAllocator(Long.MaxValue)
     try
-      val got = roundtrip(recs, ArrowRowSerializer.derived[Dict](alloc), ArrowRowDeserializer.derived[Dict])
+      val got =
+        roundtrip(recs, ArrowRowSerializer.derived[Dict](alloc), ArrowRowDeserializer.derived[Dict])
       assertEquals(got, recs)
     finally alloc.close()
 
   test("DictStruct: Map[String,struct]"):
-    val recs = List(DictStruct(1, Map("p" -> Point(1, 2), "q" -> Point(3, 4))), DictStruct(2, Map.empty))
+    val recs =
+      List(DictStruct(1, Map("p" -> Point(1, 2), "q" -> Point(3, 4))), DictStruct(2, Map.empty))
     val alloc = new RootAllocator(Long.MaxValue)
     try
-      val got = roundtrip(recs, ArrowRowSerializer.derived[DictStruct](alloc), ArrowRowDeserializer.derived[DictStruct])
+      val got = roundtrip(
+        recs,
+        ArrowRowSerializer.derived[DictStruct](alloc),
+        ArrowRowDeserializer.derived[DictStruct]
+      )
       assertEquals(got, recs)
     finally alloc.close()
 
   test("OptDict: nullable map (Some/None/empty)"):
-    val recs = List(OptDict(1, Some(Map(1 -> "a", 2 -> "b"))), OptDict(2, None), OptDict(3, Some(Map.empty)))
+    val recs =
+      List(OptDict(1, Some(Map(1 -> "a", 2 -> "b"))), OptDict(2, None), OptDict(3, Some(Map.empty)))
     val alloc = new RootAllocator(Long.MaxValue)
     try
-      val got = roundtrip(recs, ArrowRowSerializer.derived[OptDict](alloc), ArrowRowDeserializer.derived[OptDict])
+      val got = roundtrip(
+        recs,
+        ArrowRowSerializer.derived[OptDict](alloc),
+        ArrowRowDeserializer.derived[OptDict]
+      )
       assertEquals(got, recs)
     finally alloc.close()
 
@@ -160,7 +191,8 @@ class ArrowNestedRoundtripSpec extends FunSuite:
     val recs = List(Arr(1, Array(1L, 2L, 3L)), Arr(2, Array.empty[Long]))
     val alloc = new RootAllocator(Long.MaxValue)
     try
-      val got = roundtrip(recs, ArrowRowSerializer.derived[Arr](alloc), ArrowRowDeserializer.derived[Arr])
+      val got =
+        roundtrip(recs, ArrowRowSerializer.derived[Arr](alloc), ArrowRowDeserializer.derived[Arr])
       assertEquals(got.size, recs.size)
       got.zip(recs).foreach { case (a, b) =>
         assertEquals(a.id, b.id)

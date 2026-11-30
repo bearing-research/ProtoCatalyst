@@ -9,8 +9,8 @@ import org.apache.arrow.vector.types.pojo.Schema
   * construction so the per-row hot path is array indexing + a monomorphic cast + setSafe — no
   * per-call `root.getVector(i)` lookup (Phase C-arrow optimization).
   *
-  * `VectorSchemaRoot.allocateNew()` reallocates buffers but keeps the same FieldVector objects,
-  * so the cached array stays valid across `reset()`.
+  * `VectorSchemaRoot.allocateNew()` reallocates buffers but keeps the same FieldVector objects, so
+  * the cached array stays valid across `reset()`.
   */
 final class ArrowRowSerializerImpl[T](
     val schema: Schema,

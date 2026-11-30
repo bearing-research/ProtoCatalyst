@@ -10,11 +10,11 @@ import org.apache.spark.sql.catalyst.expressions.UnsafeRow
 /** Byte-level parity between our `UnsafeRowSerializer` and Spark's `ExpressionEncoder`.
   *
   * Spark's whole-stage codegen path can't run from a Scala 3 module — `ScalaReflection.<clinit>`
-  * forces Scala 2's `runtime.universe`, which trips on the Scala 3 `Array` companion. So the
-  * Spark side is run from the Scala 2.13 `benchmark-spark` module via
-  * `UnsafeRowParityFixtures.main`, which writes UnsafeRow byte fixtures into
-  * `encoder-spark/src/test/resources/parity/<name>.bin`. This suite loads those fixtures and asserts
-  * our serializer produces byte-identical output for the same logical values.
+  * forces Scala 2's `runtime.universe`, which trips on the Scala 3 `Array` companion. So the Spark
+  * side is run from the Scala 2.13 `benchmark-spark` module via `UnsafeRowParityFixtures.main`,
+  * which writes UnsafeRow byte fixtures into `encoder-spark/src/test/resources/parity/<name>.bin`.
+  * This suite loads those fixtures and asserts our serializer produces byte-identical output for
+  * the same logical values.
   *
   * Test inputs must match `UnsafeRowParityFixtures.main` exactly. Regenerate fixtures with:
   * {{{

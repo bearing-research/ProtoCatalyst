@@ -157,14 +157,15 @@ class Outer:
   */
 /** The two golden sets, both written by `AgnosticParityFixtures` from Spark's reflective
   * `encoderFor`: on the Spark release the build uses (`sbt benchmarkSpark/runMain …`) and on Spark
-  * master (`tools/master-goldens`). Each holds a `SPARK_BUILD.txt` naming the Spark commit. Paths are
-  * repository-relative.
+  * master (`tools/master-goldens`). Each holds a `SPARK_BUILD.txt` naming the Spark commit. Paths
+  * are repository-relative.
   */
 object ParityGoldens:
   val release: String = "encoder-spark/src/test/resources/agnostic-parity"
   val master: String = "encoder-spark/src/test/resources/agnostic-parity-master"
 
-  /** The `key=value` lines of a golden set's `SPARK_BUILD.txt` (version, revision, branch, date). */
+  /** The `key=value` lines of a golden set's `SPARK_BUILD.txt` (version, revision, branch, date).
+    */
   def build(root: String): Map[String, String] =
     val lines = Files.readAllLines(Paths.get(root, "SPARK_BUILD.txt")).toArray.map(_.toString)
     lines.flatMap(_.split("=", 2) match { case Array(k, v) => Some(k -> v); case _ => None }).toMap

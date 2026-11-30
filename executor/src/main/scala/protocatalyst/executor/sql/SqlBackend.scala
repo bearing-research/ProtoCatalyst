@@ -7,7 +7,8 @@ import protocatalyst.plan.ProtoLogicalPlan
   * runs it on an external SQL engine, returning Arrow results as a [[Batch]].
   *
   * Implemented by [[AdbcSqlBackend]] for any Arrow-ADBC engine (DataFusion today; DuckDB, Postgres,
-  * Trino, … are small subclasses that supply a driver, connection params, and dialect-specific DDL).
+  * Trino, … are small subclasses that supply a driver, connection params, and dialect-specific
+  * DDL).
   */
 trait SqlBackend extends AutoCloseable:
 

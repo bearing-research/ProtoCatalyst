@@ -19,10 +19,10 @@ import protocatalyst.types.ProtoType
 
 /** `InternalTypeConverter` that produces Spark's `InternalRow`-compatible internal values.
   *
-  * Strings become `UTF8String`, decimals become `o.a.s.s.t.Decimal`, dates/timestamps become
-  * epoch days / micros, nested structs become `GenericInternalRow`, collections become
-  * `GenericArrayData` / `ArrayBasedMapData`. Reverse direction (`fromInternal`) returns the
-  * external JDK types the user's case class expects.
+  * Strings become `UTF8String`, decimals become `o.a.s.s.t.Decimal`, dates/timestamps become epoch
+  * days / micros, nested structs become `GenericInternalRow`, collections become `GenericArrayData`
+  * / `ArrayBasedMapData`. Reverse direction (`fromInternal`) returns the external JDK types the
+  * user's case class expects.
   *
   * Plug into the existing `InlineRowSerializer.derived[T]` via `given`:
   * {{{
@@ -71,13 +71,14 @@ object SparkInternalTypeConverter extends InternalTypeConverter:
 
         case ProtoType.TimestampType =>
           value match
-            case i: Instant            => DateTimeUtils.instantToMicros(i)
-            case t: jsql.Timestamp     => DateTimeUtils.fromJavaTimestamp(t)
-            case ud: java.util.Date    => DateTimeUtils.fromJavaTimestamp(new jsql.Timestamp(ud.getTime))
+            case i: Instant         => DateTimeUtils.instantToMicros(i)
+            case t: jsql.Timestamp  => DateTimeUtils.fromJavaTimestamp(t)
+            case ud: java.util.Date =>
+              DateTimeUtils.fromJavaTimestamp(new jsql.Timestamp(ud.getTime))
             case odt: java.time.OffsetDateTime => DateTimeUtils.instantToMicros(odt.toInstant)
             case zdt: java.time.ZonedDateTime  => DateTimeUtils.instantToMicros(zdt.toInstant)
-            case l: Long               => l
-            case other                 =>
+            case l: Long                       => l
+            case other                         =>
               throw IllegalArgumentException(s"Cannot convert ${other.getClass} to TimestampType")
 
         case ProtoType.TimestampNTZType =>
@@ -85,7 +86,9 @@ object SparkInternalTypeConverter extends InternalTypeConverter:
             case ldt: LocalDateTime => DateTimeUtils.localDateTimeToMicros(ldt)
             case l: Long            => l
             case other              =>
-              throw IllegalArgumentException(s"Cannot convert ${other.getClass} to TimestampNTZType")
+              throw IllegalArgumentException(
+                s"Cannot convert ${other.getClass} to TimestampNTZType"
+              )
 
         case ProtoType.TimeType(_) =>
           value match
@@ -99,14 +102,18 @@ object SparkInternalTypeConverter extends InternalTypeConverter:
             case d: Duration => IntervalUtils.durationToMicros(d)
             case l: Long     => l
             case other       =>
-              throw IllegalArgumentException(s"Cannot convert ${other.getClass} to DayTimeIntervalType")
+              throw IllegalArgumentException(
+                s"Cannot convert ${other.getClass} to DayTimeIntervalType"
+              )
 
         case ProtoType.YearMonthIntervalType =>
           value match
             case p: Period => IntervalUtils.periodToMonths(p)
             case i: Int    => i
             case other     =>
-              throw IllegalArgumentException(s"Cannot convert ${other.getClass} to YearMonthIntervalType")
+              throw IllegalArgumentException(
+                s"Cannot convert ${other.getClass} to YearMonthIntervalType"
+              )
 
         case ProtoType.ArrayType(elemType, _) =>
           def convertIterable(it: Iterable[Any]): Array[Any] =
@@ -212,7 +219,9 @@ object SparkInternalTypeConverter extends InternalTypeConverter:
             case l: Long            => DateTimeUtils.microsToLocalDateTime(l)
             case ldt: LocalDateTime => ldt
             case other              =>
-              throw IllegalArgumentException(s"Cannot convert ${other.getClass} from TimestampNTZType")
+              throw IllegalArgumentException(
+                s"Cannot convert ${other.getClass} from TimestampNTZType"
+              )
 
         case ProtoType.TimeType(_) =>
           value match
@@ -226,14 +235,18 @@ object SparkInternalTypeConverter extends InternalTypeConverter:
             case l: Long     => Duration.of(l, java.time.temporal.ChronoUnit.MICROS)
             case d: Duration => d
             case other       =>
-              throw IllegalArgumentException(s"Cannot convert ${other.getClass} from DayTimeIntervalType")
+              throw IllegalArgumentException(
+                s"Cannot convert ${other.getClass} from DayTimeIntervalType"
+              )
 
         case ProtoType.YearMonthIntervalType =>
           value match
             case i: Int    => Period.ofMonths(i)
             case p: Period => p
             case other     =>
-              throw IllegalArgumentException(s"Cannot convert ${other.getClass} from YearMonthIntervalType")
+              throw IllegalArgumentException(
+                s"Cannot convert ${other.getClass} from YearMonthIntervalType"
+              )
 
         case ProtoType.ArrayType(elemType, _) =>
           value match

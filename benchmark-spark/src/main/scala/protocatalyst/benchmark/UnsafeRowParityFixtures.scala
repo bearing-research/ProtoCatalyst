@@ -10,13 +10,13 @@ import org.apache.spark.sql.catalyst.encoders.ExpressionEncoder
 import org.apache.spark.sql.catalyst.expressions.UnsafeRow
 import org.apache.spark.sql.types.Metadata
 
-/** Generates "golden" UnsafeRow byte fixtures from Spark's `ExpressionEncoder`, used by the
-  * Scala 3 parity test in `encoder-spark`.
+/** Generates "golden" UnsafeRow byte fixtures from Spark's `ExpressionEncoder`, used by the Scala 3
+  * parity test in `encoder-spark`.
   *
   * Spark's whole-stage codegen path can't run from a Scala 3 module — `ScalaReflection.<clinit>`
   * trips on the Scala 3 `Array` companion. So we run Spark here (where Scala 2.13's
-  * `runtime.universe` works natively), write the resulting UnsafeRow bytes to disk, and the
-  * Scala 3 test asserts byte-equality against the fixtures.
+  * `runtime.universe` works natively), write the resulting UnsafeRow bytes to disk, and the Scala 3
+  * test asserts byte-equality against the fixtures.
   *
   * Re-run when fixture values or Spark version changes:
   * {{{

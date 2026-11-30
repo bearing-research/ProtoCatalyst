@@ -10,10 +10,10 @@ import munit.FunSuite
 import org.apache.arrow.memory.RootAllocator
 
 /** End-to-end byte-parity of [[ArrowStreaming.serialize]] against Spark Connect's
-  * `ArrowSerializer.serialize(...)`. The fixtures under `src/test/resources/arrow-ipc-parity/`
-  * are produced by `org.apache.spark.sql.protocatalyst.ArrowIpcParityFixtures` running the same
-  * records through Spark with the identical config. We re-create the records here and assert
-  * byte equality on the concatenated IPC bytes.
+  * `ArrowSerializer.serialize(...)`. The fixtures under `src/test/resources/arrow-ipc-parity/` are
+  * produced by `org.apache.spark.sql.protocatalyst.ArrowIpcParityFixtures` running the same records
+  * through Spark with the identical config. We re-create the records here and assert byte equality
+  * on the concatenated IPC bytes.
   *
   * Phase A7 scope: only the cases supported by the Phase A4 writer (primitives + String). The
   * remaining fixtures (Strings with Array[Byte], Decimals, Temporal, Optional) ship pre-generated
@@ -21,9 +21,9 @@ import org.apache.arrow.memory.RootAllocator
   *
   * Config MUST stay byte-identical to the fixture generator:
   *   - maxRecordsPerBatch = 128
-  *   - maxBatchSize       = 8 KB
-  *   - timeZoneId         = "UTC"
-  *   - largeVarTypes      = false
+  *   - maxBatchSize = 8 KB
+  *   - timeZoneId = "UTC"
+  *   - largeVarTypes = false
   *   - batchSizeCheckInterval = 128
   */
 class ArrowIpcParitySpec extends FunSuite:
@@ -191,7 +191,9 @@ class ArrowIpcParitySpec extends FunSuite:
       )
     Files.readAllBytes(path)
 
-  private def oursIpcBytes[T](makeIt: RootAllocator => CloseableIteratorLike[Array[Byte]]): Array[Byte] =
+  private def oursIpcBytes[T](
+      makeIt: RootAllocator => CloseableIteratorLike[Array[Byte]]
+  ): Array[Byte] =
     val alloc = new RootAllocator(Long.MaxValue)
     try
       val it = makeIt(alloc)
@@ -209,7 +211,9 @@ class ArrowIpcParitySpec extends FunSuite:
         .zip(actual)
         .zipWithIndex
         .find { case ((a, b), _) => a != b }
-        .map { case ((a, b), i) => f"first diff at offset $i: expected=0x${a & 0xff}%02x, actual=0x${b & 0xff}%02x" }
+        .map { case ((a, b), i) =>
+          f"first diff at offset $i: expected=0x${a & 0xff}%02x, actual=0x${b & 0xff}%02x"
+        }
         .getOrElse("(no per-byte diff but arrays differ in length)")
       fail(
         s"$name IPC parity failure: expected ${expected.length}B, actual ${actual.length}B; $mismatch"
@@ -289,7 +293,9 @@ class ArrowIpcParitySpec extends FunSuite:
     }
     assertByteParity("Decimals", actual)
 
-  test("Temporal: IPC byte parity (LocalDate, jsql.Date, Instant, jsql.Timestamp, LocalDateTime, Duration, Period)"):
+  test(
+    "Temporal: IPC byte parity (LocalDate, jsql.Date, Instant, jsql.Timestamp, LocalDateTime, Duration, Period)"
+  ):
     val actual = oursIpcBytes[Temporal] { alloc =>
       ArrowStreaming.serialize[Temporal](
         temporalRecords.iterator,
@@ -330,7 +336,15 @@ class ArrowIpcParitySpec extends FunSuite:
     assertByteParity(
       "Point",
       nestedIpc(pointRecords) { (it, a) =>
-        ArrowStreaming.serialize[Point](it, a, MaxRecordsPerBatch, MaxBatchSize, TimeZoneId, LargeVarTypes, BatchSizeCheckInterval)
+        ArrowStreaming.serialize[Point](
+          it,
+          a,
+          MaxRecordsPerBatch,
+          MaxBatchSize,
+          TimeZoneId,
+          LargeVarTypes,
+          BatchSizeCheckInterval
+        )
       }
     )
 
@@ -338,7 +352,15 @@ class ArrowIpcParitySpec extends FunSuite:
     assertByteParity(
       "Line",
       nestedIpc(lineRecords) { (it, a) =>
-        ArrowStreaming.serialize[Line](it, a, MaxRecordsPerBatch, MaxBatchSize, TimeZoneId, LargeVarTypes, BatchSizeCheckInterval)
+        ArrowStreaming.serialize[Line](
+          it,
+          a,
+          MaxRecordsPerBatch,
+          MaxBatchSize,
+          TimeZoneId,
+          LargeVarTypes,
+          BatchSizeCheckInterval
+        )
       }
     )
 
@@ -346,7 +368,15 @@ class ArrowIpcParitySpec extends FunSuite:
     assertByteParity(
       "Tagged",
       nestedIpc(taggedRecords) { (it, a) =>
-        ArrowStreaming.serialize[Tagged](it, a, MaxRecordsPerBatch, MaxBatchSize, TimeZoneId, LargeVarTypes, BatchSizeCheckInterval)
+        ArrowStreaming.serialize[Tagged](
+          it,
+          a,
+          MaxRecordsPerBatch,
+          MaxBatchSize,
+          TimeZoneId,
+          LargeVarTypes,
+          BatchSizeCheckInterval
+        )
       }
     )
 
@@ -354,7 +384,15 @@ class ArrowIpcParitySpec extends FunSuite:
     assertByteParity(
       "Nums",
       nestedIpc(numsRecords) { (it, a) =>
-        ArrowStreaming.serialize[Nums](it, a, MaxRecordsPerBatch, MaxBatchSize, TimeZoneId, LargeVarTypes, BatchSizeCheckInterval)
+        ArrowStreaming.serialize[Nums](
+          it,
+          a,
+          MaxRecordsPerBatch,
+          MaxBatchSize,
+          TimeZoneId,
+          LargeVarTypes,
+          BatchSizeCheckInterval
+        )
       }
     )
 
@@ -362,7 +400,15 @@ class ArrowIpcParitySpec extends FunSuite:
     assertByteParity(
       "Squad",
       nestedIpc(squadRecords) { (it, a) =>
-        ArrowStreaming.serialize[Squad](it, a, MaxRecordsPerBatch, MaxBatchSize, TimeZoneId, LargeVarTypes, BatchSizeCheckInterval)
+        ArrowStreaming.serialize[Squad](
+          it,
+          a,
+          MaxRecordsPerBatch,
+          MaxBatchSize,
+          TimeZoneId,
+          LargeVarTypes,
+          BatchSizeCheckInterval
+        )
       }
     )
 
@@ -370,7 +416,15 @@ class ArrowIpcParitySpec extends FunSuite:
     assertByteParity(
       "Holder",
       nestedIpc(holderRecords) { (it, a) =>
-        ArrowStreaming.serialize[Holder](it, a, MaxRecordsPerBatch, MaxBatchSize, TimeZoneId, LargeVarTypes, BatchSizeCheckInterval)
+        ArrowStreaming.serialize[Holder](
+          it,
+          a,
+          MaxRecordsPerBatch,
+          MaxBatchSize,
+          TimeZoneId,
+          LargeVarTypes,
+          BatchSizeCheckInterval
+        )
       }
     )
 
@@ -378,7 +432,15 @@ class ArrowIpcParitySpec extends FunSuite:
     assertByteParity(
       "OptList",
       nestedIpc(optListRecords) { (it, a) =>
-        ArrowStreaming.serialize[OptList](it, a, MaxRecordsPerBatch, MaxBatchSize, TimeZoneId, LargeVarTypes, BatchSizeCheckInterval)
+        ArrowStreaming.serialize[OptList](
+          it,
+          a,
+          MaxRecordsPerBatch,
+          MaxBatchSize,
+          TimeZoneId,
+          LargeVarTypes,
+          BatchSizeCheckInterval
+        )
       }
     )
 
@@ -386,7 +448,15 @@ class ArrowIpcParitySpec extends FunSuite:
     assertByteParity(
       "Dict",
       nestedIpc(dictRecords) { (it, a) =>
-        ArrowStreaming.serialize[Dict](it, a, MaxRecordsPerBatch, MaxBatchSize, TimeZoneId, LargeVarTypes, BatchSizeCheckInterval)
+        ArrowStreaming.serialize[Dict](
+          it,
+          a,
+          MaxRecordsPerBatch,
+          MaxBatchSize,
+          TimeZoneId,
+          LargeVarTypes,
+          BatchSizeCheckInterval
+        )
       }
     )
 
@@ -394,7 +464,15 @@ class ArrowIpcParitySpec extends FunSuite:
     assertByteParity(
       "DictStruct",
       nestedIpc(dictStructRecords) { (it, a) =>
-        ArrowStreaming.serialize[DictStruct](it, a, MaxRecordsPerBatch, MaxBatchSize, TimeZoneId, LargeVarTypes, BatchSizeCheckInterval)
+        ArrowStreaming.serialize[DictStruct](
+          it,
+          a,
+          MaxRecordsPerBatch,
+          MaxBatchSize,
+          TimeZoneId,
+          LargeVarTypes,
+          BatchSizeCheckInterval
+        )
       }
     )
 
@@ -402,6 +480,14 @@ class ArrowIpcParitySpec extends FunSuite:
     assertByteParity(
       "OptDict",
       nestedIpc(optDictRecords) { (it, a) =>
-        ArrowStreaming.serialize[OptDict](it, a, MaxRecordsPerBatch, MaxBatchSize, TimeZoneId, LargeVarTypes, BatchSizeCheckInterval)
+        ArrowStreaming.serialize[OptDict](
+          it,
+          a,
+          MaxRecordsPerBatch,
+          MaxBatchSize,
+          TimeZoneId,
+          LargeVarTypes,
+          BatchSizeCheckInterval
+        )
       }
     )

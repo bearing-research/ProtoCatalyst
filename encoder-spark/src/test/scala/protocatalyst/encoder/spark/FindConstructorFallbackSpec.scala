@@ -30,7 +30,10 @@ class FindConstructorFallbackSpec extends FunSuite:
     assert(builder.isDefined, "expected the companion-`apply` fallback to resolve")
     val w = builder.get(Seq(Integer.valueOf(5)))
     assertEquals(w.a, 5)
-    assertEquals(w.b, 0) // supplied by `apply`, proving the companion method (not a ctor) was invoked
+    assertEquals(
+      w.b,
+      0
+    ) // supplied by `apply`, proving the companion method (not a ctor) was invoked
 
   test("findConstructor still prefers a matching constructor over the fallback"):
     // A matching 2-arg constructor exists -> primary path wins; the fallback is not consulted.

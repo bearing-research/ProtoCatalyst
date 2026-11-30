@@ -9,10 +9,10 @@ import protocatalyst.encoder.spark.AgnosticEncoderBridge
 import protocatalyst.encoder.spark.tpch.Schemas.*
 
 /** Encoder *derivation* throughput for the compile-time path: `ProtoEncoder.derived[T]` (Scala 3
-  * `Mirror`/`inline`, no `TypeTag`, no `scala.reflect.runtime`) lowered to Spark's `AgnosticEncoder`
-  * via the bridge. There is no runtime `<:<` and no global lock, so it scales with cores — the
-  * lock-free counterpart to `SparkEncoderDerivationBenchmarks` (which serializes on
-  * `ScalaSubtypeLock`).
+  * `Mirror`/`inline`, no `TypeTag`, no `scala.reflect.runtime`) lowered to Spark's
+  * `AgnosticEncoder` via the bridge. There is no runtime `<:<` and no global lock, so it scales
+  * with cores — the lock-free counterpart to `SparkEncoderDerivationBenchmarks` (which serializes
+  * on `ScalaSubtypeLock`).
   *
   * NOTE: this measures *building the encoder description*, not executing it. Executing a
   * Spark-derived serializer from a Scala 3 process is blocked by stock Spark's residual
@@ -40,10 +40,10 @@ class EncoderDerivationBenchmarks:
   def deriveOrders: AnyRef =
     AgnosticEncoderBridge.toAgnostic(ProtoEncoder.derived[Orders])
 
-  /** Lock-free counterpart to `SparkEncoderDerivationBenchmarks.deriveMixed`: derive all 8 *distinct*
-    * TPC-H encoders in one op. Compile-time `Mirror`/`inline` derivation has no runtime `<:<` and no
-    * global monitor, so concurrent threads deriving different types never serialize — throughput
-    * scales with cores instead of collapsing.
+  /** Lock-free counterpart to `SparkEncoderDerivationBenchmarks.deriveMixed`: derive all 8
+    * *distinct* TPC-H encoders in one op. Compile-time `Mirror`/`inline` derivation has no runtime
+    * `<:<` and no global monitor, so concurrent threads deriving different types never serialize —
+    * throughput scales with cores instead of collapsing.
     */
   @Benchmark
   def deriveMixed: Array[AnyRef] = Array[AnyRef](

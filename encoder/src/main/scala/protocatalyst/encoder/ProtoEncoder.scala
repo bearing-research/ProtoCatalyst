@@ -40,7 +40,8 @@ trait ProtoEncoder[T]:
   // notably `Option`, whose `catalystType` delegates to its inner type. Default `None`/empty.
 
   /** Inner encoder if this is an `Option[X]` encoder (its `catalystType` is `X`'s, so it is
-    * otherwise indistinguishable from a nullable `X`). */
+    * otherwise indistinguishable from a nullable `X`).
+    */
   def optionElement: Option[ProtoEncoder[?]] = None
 
   /** Element encoder if this is a collection (`Seq`/`List`/`Vector`/`Set`/`Array`). */
@@ -339,7 +340,8 @@ object ProtoEncoder:
     override def optionElement: Option[ProtoEncoder[?]] = Some(enc)
 
   /** Public factory so the `inline given optionEncoder` can construct the private encoder when its
-    * body is inlined at an external call site. */
+    * body is inlined at an external call site.
+    */
   def makeOptionEncoder[T](enc: ProtoEncoder[T]): ProtoEncoder[Option[T]] = OptionEncoder(enc)
 
   // === Tuple encoders ===

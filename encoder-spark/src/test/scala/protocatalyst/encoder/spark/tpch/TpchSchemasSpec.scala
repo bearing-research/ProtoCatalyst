@@ -8,8 +8,8 @@ import protocatalyst.encoder.spark.UnsafeRowSerializer
 import protocatalyst.encoder.spark.tpch.Schemas.*
 
 /** Verifies the 8 TPC-H case classes are end-to-end functional with our serializer:
-  *  - The `.tbl` parser produces correct values for each table shape.
-  *  - `UnsafeRowSerializer.derived[T]` compiles + serializes + round-trips for each.
+  *   - The `.tbl` parser produces correct values for each table shape.
+  *   - `UnsafeRowSerializer.derived[T]` compiles + serializes + round-trips for each.
   *
   * Test `.tbl` lines are drawn from real `dbgen` SF=1 output (first row of each table). This
   * exercises every encoder slot type used by TPC-H (Long, Int, BigDecimal, String, LocalDate)
@@ -128,10 +128,22 @@ class TpchSchemasSpec extends FunSuite:
     val ser = UnsafeRowSerializer.derived[Lineitem]
     val row = ser.serialize(
       Lineitem(
-        1L, 155190L, 7706L, 1, BigDecimal("17.00"), BigDecimal("21168.23"),
-        BigDecimal("0.04"), BigDecimal("0.02"), "N", "O",
-        LocalDate.of(1996, 3, 13), LocalDate.of(1996, 2, 12), LocalDate.of(1996, 3, 22),
-        "DELIVER IN PERSON", "TRUCK", "egular courts above the"
+        1L,
+        155190L,
+        7706L,
+        1,
+        BigDecimal("17.00"),
+        BigDecimal("21168.23"),
+        BigDecimal("0.04"),
+        BigDecimal("0.02"),
+        "N",
+        "O",
+        LocalDate.of(1996, 3, 13),
+        LocalDate.of(1996, 2, 12),
+        LocalDate.of(1996, 3, 22),
+        "DELIVER IN PERSON",
+        "TRUCK",
+        "egular courts above the"
       )
     )
     assertEquals(row.numFields(), 16)

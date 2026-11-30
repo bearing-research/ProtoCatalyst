@@ -141,7 +141,10 @@ class ArrowRowSerializerSpec extends FunSuite:
       ser.append(Simple(2, null))
       // Schema must be LargeUtf8, root must be LargeVarCharVector — and writes must hit it.
       val name = ser.root.getVector(1)
-      assert(name.isInstanceOf[LargeVarCharVector], s"expected LargeVarCharVector, got ${name.getClass.getSimpleName}")
+      assert(
+        name.isInstanceOf[LargeVarCharVector],
+        s"expected LargeVarCharVector, got ${name.getClass.getSimpleName}"
+      )
       val lvc = name.asInstanceOf[LargeVarCharVector]
       assertEquals(new String(lvc.get(0), StandardCharsets.UTF_8), "alice")
       assert(lvc.isNull(1))

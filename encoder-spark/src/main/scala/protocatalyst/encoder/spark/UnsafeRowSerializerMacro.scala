@@ -17,15 +17,15 @@ import protocatalyst.schema.ProtoSchema
 
 /** Scala 3 quoted-macro implementation of `UnsafeRowSerializer.derived[T]`.
   *
-  * Emits a direct case-class constructor call for the deserialize path
-  * (`new T(row.getLong(0), row.getInt(1), ..., row.getUTF8String(k).toString, ...)`) and a
-  * sequence of direct `writer.write(i, value.field)` calls for the serialize path. No
-  * `Array[Any]`, no `Mirror.fromProduct`, no primitive boxing on either side.
+  * Emits a direct case-class constructor call for the deserialize path (`new T(row.getLong(0),
+  * row.getInt(1), ..., row.getUTF8String(k).toString, ...)`) and a sequence of direct
+  * `writer.write(i, value.field)` calls for the serialize path. No `Array[Any]`, no
+  * `Mirror.fromProduct`, no primitive boxing on either side.
   *
-  * Modeled on jsoniter-scala's `JsonCodecMaker`. The previous `inline match` implementation
-  * (step 2) closed the megamorphic-dispatch and double-array gaps but still went through
-  * `ArrayProduct` + `Mirror.fromProduct`, which forces every primitive through
-  * `java.lang.Long`/`Integer` boxing. This macro eliminates that final allocation source.
+  * Modeled on jsoniter-scala's `JsonCodecMaker`. The previous `inline match` implementation (step
+  * 2) closed the megamorphic-dispatch and double-array gaps but still went through `ArrayProduct` +
+  * `Mirror.fromProduct`, which forces every primitive through `java.lang.Long`/`Integer` boxing.
+  * This macro eliminates that final allocation source.
   */
 object UnsafeRowSerializerMacro:
 
@@ -126,7 +126,9 @@ object UnsafeRowSerializerMacro:
   // -------------------------------------------------------------------------
 
   /** Build the read expression for a case-class field of static type `tpe` at slot `idx`. */
-  private def buildReadExpr(using Quotes)(
+  private def buildReadExpr(using
+      Quotes
+  )(
       tpe: quotes.reflect.TypeRepr,
       idx: Int,
       row: Expr[UnsafeRow]
@@ -206,7 +208,9 @@ object UnsafeRowSerializerMacro:
           s"UnsafeRowSerializer: unsupported field type ${tpe.show} at index $idx"
         )
 
-  private def buildOptionReadExpr[T: Type](using Quotes)(
+  private def buildOptionReadExpr[T: Type](using
+      Quotes
+  )(
       idx: Int,
       row: Expr[UnsafeRow]
   ): Expr[Option[T]] =
@@ -301,7 +305,9 @@ object UnsafeRowSerializerMacro:
         )
 
   /** Build the write expression for a case-class field of static type `tpe` at slot `idx`. */
-  private def buildWriteExpr(using Quotes)(
+  private def buildWriteExpr(using
+      Quotes
+  )(
       tpe: quotes.reflect.TypeRepr,
       idx: Int,
       writer: Expr[UnsafeRowWriter],
@@ -317,7 +323,7 @@ object UnsafeRowSerializerMacro:
       case '[Long]    => '{ $writer.write($idxE, ${ fieldAccess.asExprOf[Long] }) }
       case '[Float]   => '{ $writer.write($idxE, ${ fieldAccess.asExprOf[Float] }) }
       case '[Double]  => '{ $writer.write($idxE, ${ fieldAccess.asExprOf[Double] }) }
-      case '[String] =>
+      case '[String]  =>
         val v = fieldAccess.asExprOf[String]
         '{
           if $v == null then $writer.setNullAt($idxE)
@@ -398,7 +404,9 @@ object UnsafeRowSerializerMacro:
           s"UnsafeRowSerializer: unsupported field type ${tpe.show} at index $idx"
         )
 
-  private def buildOptionWriteExpr[T: Type](using Quotes)(
+  private def buildOptionWriteExpr[T: Type](using
+      Quotes
+  )(
       idx: Int,
       writer: Expr[UnsafeRowWriter],
       fieldAccess: quotes.reflect.Term

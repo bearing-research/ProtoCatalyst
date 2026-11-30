@@ -18,8 +18,8 @@ import protocatalyst.encoder.spark.tpch.Schemas
   * codegen path can't run from Scala 3; see `docs/scala3-encoder/DESIGN.md` §7).
   *
   * Methodology (per `docs/scala3-encoder/RUNNING.md`): 3 forks, 5 warmup + 15 measurement
-  * iterations × 1s, `-prof gc` for allocation profiling. Scale factor parameterised via
-  * `@Param`; SF=1 is the canonical JMH scale.
+  * iterations × 1s, `-prof gc` for allocation profiling. Scale factor parameterised via `@Param`;
+  * SF=1 is the canonical JMH scale.
   *
   * Run:
   * {{{
@@ -82,16 +82,18 @@ class TpchUnsafeRowBenchmarks:
   // === Serialize ===
 
   @Benchmark def lineitemSerialize: UnsafeRow = lineitemSer.serialize(lineitemRows.head)
-  @Benchmark def ordersSerialize: UnsafeRow   = ordersSer.serialize(ordersRows.head)
+  @Benchmark def ordersSerialize: UnsafeRow = ordersSer.serialize(ordersRows.head)
   @Benchmark def customerSerialize: UnsafeRow = customerSer.serialize(customerRows.head)
-  @Benchmark def partSerialize: UnsafeRow     = partSer.serialize(partRows.head)
+  @Benchmark def partSerialize: UnsafeRow = partSer.serialize(partRows.head)
 
   // === Deserialize (from pre-serialized row) ===
 
-  @Benchmark def lineitemDeserialize: Schemas.Lineitem = lineitemSer.deserialize(lineitemPreSerialized)
-  @Benchmark def ordersDeserialize: Schemas.Orders     = ordersSer.deserialize(ordersPreSerialized)
-  @Benchmark def customerDeserialize: Schemas.Customer = customerSer.deserialize(customerPreSerialized)
-  @Benchmark def partDeserialize: Schemas.Part         = partSer.deserialize(partPreSerialized)
+  @Benchmark def lineitemDeserialize: Schemas.Lineitem =
+    lineitemSer.deserialize(lineitemPreSerialized)
+  @Benchmark def ordersDeserialize: Schemas.Orders = ordersSer.deserialize(ordersPreSerialized)
+  @Benchmark def customerDeserialize: Schemas.Customer =
+    customerSer.deserialize(customerPreSerialized)
+  @Benchmark def partDeserialize: Schemas.Part = partSer.deserialize(partPreSerialized)
 
   // === Roundtrip ===
 

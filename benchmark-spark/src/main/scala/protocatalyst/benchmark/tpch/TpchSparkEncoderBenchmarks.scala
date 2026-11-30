@@ -8,17 +8,17 @@ import org.openjdk.jmh.annotations._
 
 import protocatalyst.benchmark.tpch.Schemas._
 
-/** JMH benchmarks for Spark's `ExpressionEncoder` on TPC-H shapes (Scala 2.13, runtime
- * reflection + whole-stage codegen → UnsafeRow).
- *
- * The Scala 3 / ProtoCatalyst side lives in `benchmarks/.../TpchUnsafeRowBenchmarks`. Two JSON
- * outputs, merged at report time.
- *
- * Run:
- * {{{
- *   sbt 'benchmarkSpark/Jmh/run -f 3 -wi 5 -i 15 -prof gc TpchSparkEncoderBenchmarks'
- * }}}
- */
+/** JMH benchmarks for Spark's `ExpressionEncoder` on TPC-H shapes (Scala 2.13, runtime reflection +
+  * whole-stage codegen → UnsafeRow).
+  *
+  * The Scala 3 / ProtoCatalyst side lives in `benchmarks/.../TpchUnsafeRowBenchmarks`. Two JSON
+  * outputs, merged at report time.
+  *
+  * Run:
+  * {{{
+  *   sbt 'benchmarkSpark/Jmh/run -f 3 -wi 5 -i 15 -prof gc TpchSparkEncoderBenchmarks'
+  * }}}
+  */
 @State(Scope.Thread)
 @BenchmarkMode(Array(Mode.AverageTime))
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
@@ -83,19 +83,19 @@ class TpchSparkEncoderBenchmarks {
 
   // === Serialize ===
   @Benchmark def lineitemSerialize: InternalRow = lineitemSer(lineitemRows.head)
-  @Benchmark def ordersSerialize: InternalRow   = ordersSer(ordersRows.head)
+  @Benchmark def ordersSerialize: InternalRow = ordersSer(ordersRows.head)
   @Benchmark def customerSerialize: InternalRow = customerSer(customerRows.head)
-  @Benchmark def partSerialize: InternalRow     = partSer(partRows.head)
+  @Benchmark def partSerialize: InternalRow = partSer(partRows.head)
 
   // === Deserialize ===
   @Benchmark def lineitemDeserialize: Lineitem = lineitemDeser(lineitemPreSerialized)
-  @Benchmark def ordersDeserialize: Orders     = ordersDeser(ordersPreSerialized)
+  @Benchmark def ordersDeserialize: Orders = ordersDeser(ordersPreSerialized)
   @Benchmark def customerDeserialize: Customer = customerDeser(customerPreSerialized)
-  @Benchmark def partDeserialize: Part         = partDeser(partPreSerialized)
+  @Benchmark def partDeserialize: Part = partDeser(partPreSerialized)
 
   // === Roundtrip ===
   @Benchmark def lineitemRoundtrip: Lineitem = lineitemDeser(lineitemSer(lineitemRows.head))
-  @Benchmark def ordersRoundtrip: Orders     = ordersDeser(ordersSer(ordersRows.head))
+  @Benchmark def ordersRoundtrip: Orders = ordersDeser(ordersSer(ordersRows.head))
   @Benchmark def customerRoundtrip: Customer = customerDeser(customerSer(customerRows.head))
-  @Benchmark def partRoundtrip: Part         = partDeser(partSer(partRows.head))
+  @Benchmark def partRoundtrip: Part = partDeser(partSer(partRows.head))
 }

@@ -33,8 +33,8 @@ import org.apache.arrow.vector.complex.{ListVector, MapVector, StructVector}
 
 /** Quoted-macro implementation of `ArrowRowDeserializer.derived[T]`.
   *
-  * Emits a `(VectorSchemaRoot, Int) => T` function whose body is a direct constructor call
-  * (`new T(read_0, read_1, ..., read_{n-1})`) — same jsoniter-scala pattern used by
+  * Emits a `(VectorSchemaRoot, Int) => T` function whose body is a direct constructor call (`new
+  * T(read_0, read_1, ..., read_{n-1})`) — same jsoniter-scala pattern used by
   * [[protocatalyst.encoder.spark.UnsafeRowSerializerMacro]]. Each `read_i` reads from a
   * statically-typed Arrow vector and emits the right unboxing/null-handling.
   *
@@ -311,7 +311,9 @@ object ArrowRowDeserializerMacro:
     * chosen from the declared field type so `Vector[x]` reconstructs a `Vector`, etc.; everything
     * else (incl. `Seq`/`List`) reconstructs a `List`, which conforms to those declared types.
     */
-  private def buildSeqListRead[E: Type](using Quotes)(
+  private def buildSeqListRead[E: Type](using
+      Quotes
+  )(
       collTpe: quotes.reflect.TypeRepr,
       vec: Expr[FieldVector],
       elemIdx: Expr[Int],

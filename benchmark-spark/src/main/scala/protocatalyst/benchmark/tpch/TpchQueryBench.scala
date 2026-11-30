@@ -8,21 +8,21 @@ import scala.util.Try
 import org.apache.spark.sql.{DataFrame, SparkSession}
 
 /** End-to-end TPC-H query benchmark harness.
- *
- * Runs Q1 / Q6 / Q14 / Q21 in two variants (DataFrame / Dataset[T]) under multiple Spark
- * configurations (codegen on/off, AQE on/off, threads), reports min-of-3-after-warmup
- * wall-clock per the methodology in `docs/scala3-encoder/RUNNING.md`.
- *
- * Run:
- * {{{
- *   sbt 'benchmarkSpark/runMain protocatalyst.benchmark.tpch.TpchQueryBench [SF]'
- * }}}
- * Defaults to SF=1 if no argument given.
- *
- * Output: appends one row per (query × variant × config) to
- * `results/tpch-queries-<timestamp>.csv` with full disclosure header. The CSV is the rawest
- * possible artifact — chart rendering happens in the report (B.4).
- */
+  *
+  * Runs Q1 / Q6 / Q14 / Q21 in two variants (DataFrame / Dataset[T]) under multiple Spark
+  * configurations (codegen on/off, AQE on/off, threads), reports min-of-3-after-warmup wall-clock
+  * per the methodology in `docs/scala3-encoder/RUNNING.md`.
+  *
+  * Run:
+  * {{{
+  *   sbt 'benchmarkSpark/runMain protocatalyst.benchmark.tpch.TpchQueryBench [SF]'
+  * }}}
+  * Defaults to SF=1 if no argument given.
+  *
+  * Output: appends one row per (query × variant × config) to `results/tpch-queries-<timestamp>.csv`
+  * with full disclosure header. The CSV is the rawest possible artifact — chart rendering happens
+  * in the report (B.4).
+  */
 object TpchQueryBench {
 
   private case class Variant(name: String, run: SparkSession => DataFrame)
@@ -73,7 +73,9 @@ object TpchQueryBench {
       System.err.println(s"Parquet dir not found: ${TpchQueries.parquetDir(sf)}")
       System.err.println("Generate it first:")
       System.err.println(s"  ./scripts/gen-tpch.sh $sf")
-      System.err.println(s"  sbt 'benchmarkSpark/runMain protocatalyst.benchmark.tpch.TpchParquetConverter $sf'")
+      System.err.println(
+        s"  sbt 'benchmarkSpark/runMain protocatalyst.benchmark.tpch.TpchParquetConverter $sf'"
+      )
       sys.exit(1)
     }
 
@@ -99,7 +101,8 @@ object TpchQueryBench {
   private def runOneConfig(sf: String, config: Config, out: PrintWriter): Unit = {
     println(s"\n=== Config: ${config.label} ===")
 
-    val spark = SparkSession.builder()
+    val spark = SparkSession
+      .builder()
       .appName(s"TpchQueryBench-${config.label}")
       .master(config.asMaster)
       .config("spark.sql.codegen.wholeStage", config.codegen.toString)
@@ -183,7 +186,9 @@ object TpchQueryBench {
     out.println(s"# warmup=$Warmup measure=$Measure")
     out.println(s"# jdk=$jdk vendor=$vendor")
     out.println(s"# os=$osName arch=$osArch cores=$cores")
-    out.println(s"# spark=${org.apache.spark.SPARK_VERSION} scala=${scala.util.Properties.versionNumberString}")
+    out.println(
+      s"# spark=${org.apache.spark.SPARK_VERSION} scala=${scala.util.Properties.versionNumberString}"
+    )
     out.println(s"# git=$gitSha")
     out.println(s"# timestamp=${Instant.now()}")
     out.println(s"#")

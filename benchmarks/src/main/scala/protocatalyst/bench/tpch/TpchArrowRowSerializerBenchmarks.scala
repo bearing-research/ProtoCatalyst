@@ -10,12 +10,12 @@ import org.openjdk.jmh.annotations.*
 import protocatalyst.encoder.spark.arrow.{ArrowRowSerializer, ArrowStreaming}
 import protocatalyst.encoder.spark.tpch.Schemas
 
-/** JMH benchmarks for `ArrowRowSerializer` (Scala 3, compile-time macro-derived) on TPC-H
-  * shapes. Mirror of `benchmarkSpark/.../TpchSparkConnectArrowBenchmarks`.
+/** JMH benchmarks for `ArrowRowSerializer` (Scala 3, compile-time macro-derived) on TPC-H shapes.
+  * Mirror of `benchmarkSpark/.../TpchSparkConnectArrowBenchmarks`.
   *
   * Per-row metric: average time to encode one record as one batch worth of Arrow IPC bytes,
-  * amortized over 1024 rows per benchmark invocation. The amortization bounds vector memory
-  * (one batch's worth) and keeps the reset() out of the hot path.
+  * amortized over 1024 rows per benchmark invocation. The amortization bounds vector memory (one
+  * batch's worth) and keeps the reset() out of the hot path.
   *
   * Run:
   * {{{

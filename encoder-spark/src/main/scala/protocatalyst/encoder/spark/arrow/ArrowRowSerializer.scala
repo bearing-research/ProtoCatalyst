@@ -4,12 +4,12 @@ import org.apache.arrow.memory.BufferAllocator
 import org.apache.arrow.vector.VectorSchemaRoot
 import org.apache.arrow.vector.types.pojo.Schema
 
-/** Per-row Arrow serializer for case class `T`, deriving its Arrow Schema and writer at
-  * `scalac` time.
+/** Per-row Arrow serializer for case class `T`, deriving its Arrow Schema and writer at `scalac`
+  * time.
   *
   * Mirrors the Spark Connect `ArrowSerializer[T]` surface (per-record `append`, batch-level
-  * `rowCount` / `reset` / `close`) but emits the per-row writer entirely from a Scala 3 macro.
-  * No runtime reflection, no AgnosticEncoder dispatch.
+  * `rowCount` / `reset` / `close`) but emits the per-row writer entirely from a Scala 3 macro. No
+  * runtime reflection, no AgnosticEncoder dispatch.
   *
   * Phase A4 scope: primitives (Boolean, Byte, Short, Int, Long, Float, Double) + String. Other
   * AgnosticEncoder variants come in A8.

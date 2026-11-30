@@ -270,7 +270,10 @@ class ExprEvaluator(allocator: BufferAllocator):
         // batches whose fields aren't qualified (e.g. an aggregate's bare output columns).
         val exact = fields.indexWhere(_.name.equalsIgnoreCase(s"$q.$name"))
         if exact >= 0 then exact
-        else fields.indexWhere(f => f.name.equalsIgnoreCase(name) || suffix(f.name).equalsIgnoreCase(name))
+        else
+          fields.indexWhere(f =>
+            f.name.equalsIgnoreCase(name) || suffix(f.name).equalsIgnoreCase(name)
+          )
       case None =>
         // Prefer an exact bare match, else match on the unqualified suffix (so a column referenced
         // without its table qualifier still resolves against a qualified scan field).

@@ -6,23 +6,30 @@ import java.nio.file.{Files, Paths}
 import org.apache.spark.sql.SparkSession
 
 /** Converts TPC-H `.tbl` files to Parquet for the end-to-end query benchmarks.
- *
- * `.tbl` is a pipe-delimited text format that Spark CAN read but slowly (full parse on every
- * scan). Parquet is the realistic Spark storage format for analytics — column-oriented,
- * compressed, indexed. End-to-end TPC-H reports use Parquet by convention.
- *
- * Reads each TPC-H table from `data/tpch/sf-<sf>/<table>.tbl`, writes to
- * `data/tpch/sf-<sf>-parquet/<table>.parquet/` (Spark writes Parquet as a directory of part
- * files). Runs as a one-shot tool:
- *
- * {{{
- *   sbt 'benchmarkSpark/runMain protocatalyst.benchmark.tpch.TpchParquetConverter 1'
- * }}}
- */
+  *
+  * `.tbl` is a pipe-delimited text format that Spark CAN read but slowly (full parse on every
+  * scan). Parquet is the realistic Spark storage format for analytics — column-oriented,
+  * compressed, indexed. End-to-end TPC-H reports use Parquet by convention.
+  *
+  * Reads each TPC-H table from `data/tpch/sf-<sf>/<table>.tbl`, writes to
+  * `data/tpch/sf-<sf>-parquet/<table>.parquet/` (Spark writes Parquet as a directory of part
+  * files). Runs as a one-shot tool:
+  *
+  * {{{
+  *   sbt 'benchmarkSpark/runMain protocatalyst.benchmark.tpch.TpchParquetConverter 1'
+  * }}}
+  */
 object TpchParquetConverter {
 
   private val tables = Seq(
-    "lineitem", "orders", "customer", "part", "supplier", "partsupp", "nation", "region"
+    "lineitem",
+    "orders",
+    "customer",
+    "part",
+    "supplier",
+    "partsupp",
+    "nation",
+    "region"
   )
 
   def main(args: Array[String]): Unit = {
@@ -36,7 +43,8 @@ object TpchParquetConverter {
       sys.exit(1)
     }
 
-    val spark = SparkSession.builder()
+    val spark = SparkSession
+      .builder()
       .appName("TpchParquetConverter")
       .master("local[*]")
       .config("spark.sql.shuffle.partitions", "8")
@@ -60,45 +68,77 @@ object TpchParquetConverter {
       // Each table: read .tbl with the right parser, build Dataset[T], write Parquet.
       // Using as[T] gives us schema-correct Parquet directly, no manual schema declaration.
 
-      writeOne(spark, srcRoot.resolve("region.tbl").toString,
+      writeOne(
+        spark,
+        srcRoot.resolve("region.tbl").toString,
         dstRoot.resolve("region.parquet").toString,
-        spark.sparkContext.textFile(srcRoot.resolve("region.tbl").toString)
-          .map(TblParser.parseRegion).toDS()
+        spark.sparkContext
+          .textFile(srcRoot.resolve("region.tbl").toString)
+          .map(TblParser.parseRegion)
+          .toDS()
       )
-      writeOne(spark, srcRoot.resolve("nation.tbl").toString,
+      writeOne(
+        spark,
+        srcRoot.resolve("nation.tbl").toString,
         dstRoot.resolve("nation.parquet").toString,
-        spark.sparkContext.textFile(srcRoot.resolve("nation.tbl").toString)
-          .map(TblParser.parseNation).toDS()
+        spark.sparkContext
+          .textFile(srcRoot.resolve("nation.tbl").toString)
+          .map(TblParser.parseNation)
+          .toDS()
       )
-      writeOne(spark, srcRoot.resolve("supplier.tbl").toString,
+      writeOne(
+        spark,
+        srcRoot.resolve("supplier.tbl").toString,
         dstRoot.resolve("supplier.parquet").toString,
-        spark.sparkContext.textFile(srcRoot.resolve("supplier.tbl").toString)
-          .map(TblParser.parseSupplier).toDS()
+        spark.sparkContext
+          .textFile(srcRoot.resolve("supplier.tbl").toString)
+          .map(TblParser.parseSupplier)
+          .toDS()
       )
-      writeOne(spark, srcRoot.resolve("part.tbl").toString,
+      writeOne(
+        spark,
+        srcRoot.resolve("part.tbl").toString,
         dstRoot.resolve("part.parquet").toString,
-        spark.sparkContext.textFile(srcRoot.resolve("part.tbl").toString)
-          .map(TblParser.parsePart).toDS()
+        spark.sparkContext
+          .textFile(srcRoot.resolve("part.tbl").toString)
+          .map(TblParser.parsePart)
+          .toDS()
       )
-      writeOne(spark, srcRoot.resolve("partsupp.tbl").toString,
+      writeOne(
+        spark,
+        srcRoot.resolve("partsupp.tbl").toString,
         dstRoot.resolve("partsupp.parquet").toString,
-        spark.sparkContext.textFile(srcRoot.resolve("partsupp.tbl").toString)
-          .map(TblParser.parsePartSupp).toDS()
+        spark.sparkContext
+          .textFile(srcRoot.resolve("partsupp.tbl").toString)
+          .map(TblParser.parsePartSupp)
+          .toDS()
       )
-      writeOne(spark, srcRoot.resolve("customer.tbl").toString,
+      writeOne(
+        spark,
+        srcRoot.resolve("customer.tbl").toString,
         dstRoot.resolve("customer.parquet").toString,
-        spark.sparkContext.textFile(srcRoot.resolve("customer.tbl").toString)
-          .map(TblParser.parseCustomer).toDS()
+        spark.sparkContext
+          .textFile(srcRoot.resolve("customer.tbl").toString)
+          .map(TblParser.parseCustomer)
+          .toDS()
       )
-      writeOne(spark, srcRoot.resolve("orders.tbl").toString,
+      writeOne(
+        spark,
+        srcRoot.resolve("orders.tbl").toString,
         dstRoot.resolve("orders.parquet").toString,
-        spark.sparkContext.textFile(srcRoot.resolve("orders.tbl").toString)
-          .map(TblParser.parseOrders).toDS()
+        spark.sparkContext
+          .textFile(srcRoot.resolve("orders.tbl").toString)
+          .map(TblParser.parseOrders)
+          .toDS()
       )
-      writeOne(spark, srcRoot.resolve("lineitem.tbl").toString,
+      writeOne(
+        spark,
+        srcRoot.resolve("lineitem.tbl").toString,
         dstRoot.resolve("lineitem.parquet").toString,
-        spark.sparkContext.textFile(srcRoot.resolve("lineitem.tbl").toString)
-          .map(TblParser.parseLineitem).toDS()
+        spark.sparkContext
+          .textFile(srcRoot.resolve("lineitem.tbl").toString)
+          .map(TblParser.parseLineitem)
+          .toDS()
       )
 
       println("==> Done.")
@@ -112,7 +152,12 @@ object TpchParquetConverter {
     } finally spark.stop()
   }
 
-  private def writeOne[T](spark: SparkSession, src: String, dst: String, ds: org.apache.spark.sql.Dataset[T]): Unit = {
+  private def writeOne[T](
+      spark: SparkSession,
+      src: String,
+      dst: String,
+      ds: org.apache.spark.sql.Dataset[T]
+  ): Unit = {
     if (new File(dst).exists()) {
       println(s"    skip (exists): $dst")
       return

@@ -3,14 +3,14 @@ package protocatalyst.benchmark.tpch
 import java.time.LocalDate
 
 /** TPC-H schema case classes (Scala 2.13 side).
- *
- * Structural mirror of `encoder-spark/.../tpch/Schemas.scala`. Both files must stay
- * field-for-field identical so the JMH benchmarks compare the same shape. See that file for the
- * TPC-H ↔ JVM type mapping rationale and the BigDecimal-precision divergence note.
- *
- * The Scala 3 side is the authoritative copy when in doubt — when the encoder benchmark report
- * cites "Lineitem has 16 columns of these types," that's what readers will look at.
- */
+  *
+  * Structural mirror of `encoder-spark/.../tpch/Schemas.scala`. Both files must stay
+  * field-for-field identical so the JMH benchmarks compare the same shape. See that file for the
+  * TPC-H ↔ JVM type mapping rationale and the BigDecimal-precision divergence note.
+  *
+  * The Scala 3 side is the authoritative copy when in doubt — when the encoder benchmark report
+  * cites "Lineitem has 16 columns of these types," that's what readers will look at.
+  */
 object Schemas {
 
   case class Region(

@@ -165,13 +165,15 @@ object SqlGenerator:
       s"(${generateInternal(plan)}) AS $alias"
 
   /** Render a plan as a FROM-clause source. Joins are inlined (`a JOIN b ON …`) rather than wrapped
-    * in a subquery, so the joined relations' aliases stay in scope for the parent's SELECT / WHERE /
-    * GROUP BY / ORDER BY. Everything else falls back to `wrapAsSubquery`. */
+    * in a subquery, so the joined relations' aliases stay in scope for the parent's SELECT / WHERE
+    * / GROUP BY / ORDER BY. Everything else falls back to `wrapAsSubquery`.
+    */
   private def renderFromSource(plan: ProtoLogicalPlan): String = plan match
     case join: ProtoLogicalPlan.Join => renderJoin(join)
     case _                           => wrapAsSubquery(plan)
 
-  /** Render a join as a FROM-clause fragment (no leading `SELECT * FROM`), inlining nested joins. */
+  /** Render a join as a FROM-clause fragment (no leading `SELECT * FROM`), inlining nested joins.
+    */
   private def renderJoin(join: ProtoLogicalPlan.Join): String =
     val leftSql = renderFromSource(join.left)
     val rightSql = renderFromSource(join.right)
@@ -193,9 +195,11 @@ object SqlGenerator:
 
   /** Render an `Aggregate` node (shared by the top-level case and `Sort`-over-`Aggregate`, which
     * appends an ORDER BY). `aggregateExprs` holds the aggregate functions; the grouping keys are
-    * prepended to the SELECT and emitted as the GROUP BY. */
+    * prepended to the SELECT and emitted as the GROUP BY.
+    */
   private def generateAggregate(agg: ProtoLogicalPlan.Aggregate): String =
-    val selectList = (agg.groupingExprs ++ agg.aggregateExprs).map(ExprSqlGenerator.generate).mkString(", ")
+    val selectList =
+      (agg.groupingExprs ++ agg.aggregateExprs).map(ExprSqlGenerator.generate).mkString(", ")
     val fromSql = renderFromSource(agg.child)
     // A global aggregate (empty grouping, e.g. `SELECT SUM(x) …`) has no GROUP BY clause — emitting
     // a trailing `GROUP BY` with no keys is a syntax error.
@@ -205,7 +209,8 @@ object SqlGenerator:
       s"SELECT $selectList FROM $fromSql GROUP BY $groupByList"
 
   /** The unit relation: a single empty row with no columns (`Values` of one empty tuple, or no
-    * rows, with an empty schema). A projection over it is a `SELECT` with no `FROM`. */
+    * rows, with an empty schema). A projection over it is a `SELECT` with no `FROM`.
+    */
   private def isUnitRelation(plan: ProtoLogicalPlan): Boolean = plan match
     case ProtoLogicalPlan.Values(rows, schema) =>
       schema.fields.isEmpty && (rows.isEmpty || rows.forall(_.isEmpty))

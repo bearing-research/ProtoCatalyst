@@ -148,8 +148,8 @@ object TblParser:
     finally reader.close()
     out.toVector
 
-  /** Stream `.tbl` lines through `parse` without materializing the full collection. Useful for
-    * JMH benchmarks at SF≥1 where loading 6M+ rows into a Vector blows the heap.
+  /** Stream `.tbl` lines through `parse` without materializing the full collection. Useful for JMH
+    * benchmarks at SF≥1 where loading 6M+ rows into a Vector blows the heap.
     */
   def foreachLine[T](path: Path, parse: String => T)(handler: T => Unit): Unit =
     val reader = Files.newBufferedReader(path)

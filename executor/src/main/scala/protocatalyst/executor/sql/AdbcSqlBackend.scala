@@ -20,9 +20,9 @@ import protocatalyst.sql.SqlGenerator
   * Parquet-registration SQL; everything else lives here — plan transpilation, query/update
   * execution, Arrow → `Batch` conversion, and lifecycle.
   *
-  * The driver and connection params are passed as constructor *arguments* (evaluated in the subclass
-  * before this constructor runs), so the database can be opened eagerly without the init-order hazard
-  * of calling an overridden method from a superclass constructor.
+  * The driver and connection params are passed as constructor *arguments* (evaluated in the
+  * subclass before this constructor runs), so the database can be opened eagerly without the
+  * init-order hazard of calling an overridden method from a superclass constructor.
   *
   * Not thread-safe; create one instance per concurrent caller.
   *
@@ -89,7 +89,10 @@ abstract class AdbcSqlBackend(
       }
     catch
       case e: AdbcException =>
-        throw ExecutionException(s"Failed to execute SQL statement: $sql\nError: ${e.getMessage}", e)
+        throw ExecutionException(
+          s"Failed to execute SQL statement: $sql\nError: ${e.getMessage}",
+          e
+        )
       case e: Exception =>
         throw ExecutionException(
           s"Unexpected error executing SQL statement: $sql\nError: ${e.getMessage}",
@@ -111,8 +114,8 @@ abstract class AdbcSqlBackend(
     *
     * The ADBC/Flight reader reuses one `VectorSchemaRoot` per `loadNextBatch()`, so each batch is
     * copied into the accumulating target before the next load overwrites it. `NullVector` columns
-    * (e.g. `SELECT NULL`) carry no data, so only the row count is advanced for them — `copyFromSafe`
-    * is unsupported on `NullVector`.
+    * (e.g. `SELECT NULL`) carry no data, so only the row count is advanced for them —
+    * `copyFromSafe` is unsupported on `NullVector`.
     */
   private def readAllBatches(reader: ArrowReader): Batch =
     val sourceRoot = reader.getVectorSchemaRoot
@@ -125,7 +128,7 @@ abstract class AdbcSqlBackend(
       for i <- 0 until sourceRoot.getFieldVectors.size do
         sourceRoot.getVector(i) match
           case _: NullVector => () // no data buffer; row count handled by setRowCount below
-          case sourceVec =>
+          case sourceVec     =>
             val targetVec = target.getVector(i)
             for row <- 0 until n do targetVec.copyFromSafe(row, total + row, sourceVec)
       total += n

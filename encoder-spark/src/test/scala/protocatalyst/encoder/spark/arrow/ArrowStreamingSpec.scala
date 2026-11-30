@@ -10,9 +10,9 @@ import org.apache.arrow.vector.ipc.ArrowStreamReader
 
 /** Streaming wrapper smoke tests (Phase A5).
   *
-  * Verifies batching semantics + IPC framing — each yielded `Array[Byte]` is a self-contained
-  * Arrow IPC stream readable by Arrow's stock `ArrowStreamReader`. Byte-level parity against
-  * Spark's `ArrowSerializer.serialize` (same input, same config → same bytes) is A7.
+  * Verifies batching semantics + IPC framing — each yielded `Array[Byte]` is a self-contained Arrow
+  * IPC stream readable by Arrow's stock `ArrowStreamReader`. Byte-level parity against Spark's
+  * `ArrowSerializer.serialize` (same input, same config → same bytes) is A7.
   */
 class ArrowStreamingSpec extends FunSuite:
 

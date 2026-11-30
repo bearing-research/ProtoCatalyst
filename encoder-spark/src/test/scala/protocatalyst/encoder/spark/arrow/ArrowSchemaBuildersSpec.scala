@@ -10,8 +10,8 @@ import munit.FunSuite
 import org.apache.arrow.vector.types.{DateUnit, FloatingPointPrecision, IntervalUnit, TimeUnit}
 import org.apache.arrow.vector.types.pojo.{ArrowType, Field, Schema}
 
-/** Macro-side smoke tests for [[ArrowSchemaBuilders]]. Per-variant Field types and nullability
-  * are checked here against expected Arrow objects; the byte-for-byte parity against Spark's
+/** Macro-side smoke tests for [[ArrowSchemaBuilders]]. Per-variant Field types and nullability are
+  * checked here against expected Arrow objects; the byte-for-byte parity against Spark's
   * `ArrowUtils.toArrowSchema(...)` (Schema serialized to IPC bytes) is covered separately by the
   * Phase A3 fixture-driven test.
   */

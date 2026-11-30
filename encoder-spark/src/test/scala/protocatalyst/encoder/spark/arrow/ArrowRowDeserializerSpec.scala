@@ -71,7 +71,15 @@ class ArrowRowDeserializerSpec extends FunSuite:
   )
 
   val allPrimitivesRecords: List[AllPrimitives] = List(
-    AllPrimitives(true, Byte.MinValue, Short.MaxValue, Int.MinValue, Long.MaxValue, 1.5f, 3.14159265358979),
+    AllPrimitives(
+      true,
+      Byte.MinValue,
+      Short.MaxValue,
+      Int.MinValue,
+      Long.MaxValue,
+      1.5f,
+      3.14159265358979
+    ),
     AllPrimitives(false, 0, 0, 42, -7L, 0.0f, -0.0)
   )
 
@@ -135,10 +143,10 @@ class ArrowRowDeserializerSpec extends FunSuite:
   val optDictRecords: List[OptDict] =
     List(OptDict(1, Some(Map(1 -> "a", 2 -> "b"))), OptDict(2, None), OptDict(3, Some(Map.empty)))
 
-  /** Canonicalize a null Option to None — the reader can't distinguish "wrote null" from
-    * "wrote None" because the vector only encodes an isNull bit. The writer parity test in
-    * `ArrowIpcParitySpec` proves the null Option doesn't crash and produces the same bytes
-    * as None; this side just verifies the round-trip lands on the canonical None.
+  /** Canonicalize a null Option to None — the reader can't distinguish "wrote null" from "wrote
+    * None" because the vector only encodes an isNull bit. The writer parity test in
+    * `ArrowIpcParitySpec` proves the null Option doesn't crash and produces the same bytes as None;
+    * this side just verifies the round-trip lands on the canonical None.
     */
   private def canonicalizeOptional(o: Optional): Optional =
     Optional(
@@ -247,7 +255,9 @@ class ArrowRowDeserializerSpec extends FunSuite:
       }
     finally alloc.close()
 
-  test("Temporal: roundtrip (LocalDate/jsql.Date/Instant/jsql.Timestamp/LocalDateTime/Duration/Period)"):
+  test(
+    "Temporal: roundtrip (LocalDate/jsql.Date/Instant/jsql.Timestamp/LocalDateTime/Duration/Period)"
+  ):
     val alloc = new RootAllocator(Long.MaxValue)
     val ser = ArrowRowSerializer.derived[Temporal](alloc)
     try
