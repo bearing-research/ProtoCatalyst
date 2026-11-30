@@ -144,23 +144,33 @@ registered outer scope.
 
 ## 3. Benchmarks
 
-**Machine.** RunPod `cpu5c` CPU pod (Secure Cloud, EUR-IS-1). It has 16 vCPU, which are
-**8 dedicated physical cores** of an AMD EPYC 9575F: the container's cpuset pins both SMT siblings
-of 8 cores. Linux x86-64, Temurin JDK 21.0.13, Scala 3.8.1, Spark 4.3.0, run on 2026-11-29.
-Driver: `scripts/derivation-bench-pod.sh` (step 1 of `scripts/encoder-bench-pod.sh`), strictly
-sequential. Committed artifacts (JMH JSON, `compile-bench.txt`, `machine.txt`, the load log):
-[`data/20261129-encoder-bench-runpod-cpu5c-spark430/`](data/20261129-encoder-bench-runpod-cpu5c-spark430/).
-The source was `24a9c7f`, sent as a `git archive` tarball.
+**Machine.** RunPod `cpu5c` CPU pod (Secure Cloud, EUR-IS-1), 16 vCPU of an AMD EPYC 4564P
+(16 cores / 32 threads, two DDR5 channels). The container's cpuset was not readable, so whether those
+vCPUs are dedicated cores is not recorded. The host was quiet: load average 1.6–8 throughout. Linux
+x86-64, Temurin JDK 21.0.13, **Scala 3.9.0**, Spark 4.3.0, run on 2026-11-30. Driver:
+`scripts/derivation-bench-pod.sh` (step 1 of `scripts/encoder-bench-pod.sh`), strictly sequential.
+Committed artifacts (JMH JSON, `compile-bench.txt`, `machine.txt`, the load log):
+[`data/20261130-encoder-bench-runpod-cpu5c-scala390/`](data/20261130-encoder-bench-runpod-cpu5c-scala390/).
+The source was `31e8405`, sent as a `git archive` tarball. Single-threaded errors are 0.3–3%.
 
-**Two runs, one busy host.** The same script ran on 2026-11-28 on the same pod type with Spark
-4.1.2 ([`data/20261128-derivation-runpod-cpu5c/`](data/20261128-derivation-runpod-cpu5c/)). That
-host's load average was 9–17. On this run it was 80–147. Spark's figures agree between the two
-runs within 2% at 1 thread (3,503 vs 3,429 ops/s) and exactly at 8 (821), so the Spark bump did
-not move the baseline. The compile-time forms were up to 31% slower at 1 thread and up to 40% slower
-at 8 threads here (the drop-ins on `Lineitem` the most), and `scalac` was 15–30% slower. Every ordering below holds in both runs. The
-ratios are order-of-magnitude figures, not two-significant-figure ones. A local run on the 8-core
-Apple M1 also gave the same orderings; it was taken under external load
-(`results/20261128T223334Z-derivation-approaches-quiet/`, not cited).
+**Three runs, two CPUs.** The same script ran twice before on the same pod type, both times on 8
+dedicated cores of an AMD EPYC 9575F with Scala 3.8.1:
+- 2026-11-28, Spark 4.1.2, quiet host, load 9–17
+  ([`data/20261128-derivation-runpod-cpu5c/`](data/20261128-derivation-runpod-cpu5c/));
+- 2026-11-29, Spark 4.3.0, busy host, load 80–147
+  ([`data/20261129-encoder-bench-runpod-cpu5c-spark430/`](data/20261129-encoder-bench-runpod-cpu5c-spark430/)).
+
+The single-threaded figures agree across all three to within a factor of about 1.6, and every
+ordering below holds in all three. The 8-thread figures depend on the CPU, in both directions:
+- Spark's lock-bound derivation keeps 0.76× of its single-threaded rate at 8 threads here, against
+  0.23× on the 9575F.
+- The compile-time forms stop near 21.5 M ops/s here, about 23 GB/s of allocation, against about
+  60 M on the quiet 9575F.
+
+So the 8-thread speed-ups are about 6,000× here and up to about 74,000× on the 9575F. REPORT §9
+(cross-host check) has the side-by-side table. A local run on the 8-core Apple M1 also gave the same
+orderings; it was taken under external load (`results/20261128T223334Z-derivation-approaches-quiet/`,
+not cited).
 
 ### 3a. Run time: building the `AgnosticEncoder`
 
@@ -168,44 +178,44 @@ Apple M1 also gave the same orderings; it was taken under external load
 
 | | Lineitem (16 fields) | Mixed (8 TPC-H types) |
 |---|---:|---:|
-| Spark reflective `encoderFor` | 63,701 B | 278,380 B |
-| Bridge (`ProtoEncoder` → `toAgnostic`) | 4,544 B | 19,896 B |
+| Spark reflective `encoderFor` | 63,250 B | 275,367 B |
+| Bridge (`ProtoEncoder` → `toAgnostic`) | 4,448 B | 19,256 B |
 | **A — Mirror** | **1,056 B** | **4,208 B** |
 | **B — quoted** | **1,056 B** | **4,208 B** |
 
 A and B allocate *exactly* the same bytes: they build the same node graph, and no type analysis is
-left at run time. Both allocate **60–66×** less than Spark, and **4.3–4.7×** less than the bridge.
+left at run time. Both allocate **60–65×** less than Spark, and **4.2–4.6×** less than the bridge.
 
-**Throughput** (ops/s, JMH `-f 3 -wi 5 -i 5`, ± 99.9% CI; single-threaded errors are 1–7%):
+**Throughput** (ops/s, JMH `-f 3 -wi 5 -i 5`, ± 99.9% CI; single-threaded errors are 0.3–3%):
 
 | | Lineitem, 1 thr | Mixed, 1 thr | Lineitem, 8 thr | Mixed, 8 thr |
 |---|---:|---:|---:|---:|
-| Spark reflective | 3,429 ± 60 | 812 ± 18 | 821 ± 28 | 208 ± 60 |
-| Bridge | 0.93 M ± 0.05 M | 261 K ± 3 K | 5.74 M ± 0.60 M | 1.54 M ± 0.16 M |
-| **A — Mirror** | **12.4 M ± 0.8 M** | **1.83 M ± 0.06 M** | **37.5 M ± 2.4 M** | **8.14 M ± 0.54 M** |
-| **B — quoted** | **16.6 M ± 1.1 M** | **1.94 M ± 0.09 M** | **36.0 M ± 4.7 M** | **10.2 M ± 0.7 M** |
+| Spark reflective | 4,767 ± 98 | 1,109 ± 22 | 3,611 ± 99 | 845 ± 26 |
+| Bridge | 1.13 M ± 0.004 M | 252 K ± 8 K | 5.05 M ± 0.03 M | 1.17 M ± 0.01 M |
+| **A — Mirror** | **11.5 M ± 0.09 M** | **1.93 M ± 0.01 M** | **21.4 M ± 0.28 M** | **5.40 M ± 0.03 M** |
+| **B — quoted** | **18.4 M ± 0.12 M** | **2.26 M ± 0.04 M** | **21.6 M ± 0.08 M** | **5.39 M ± 0.04 M** |
 
 Speed-ups over Spark's `encoderFor`:
 
 | | Lineitem, 1 thr | Mixed, 1 thr | Lineitem, 8 thr | Mixed, 8 thr |
 |---|---:|---:|---:|---:|
-| Bridge | 270× | 321× | 7,000× | 7,400× |
-| A — Mirror | **3,630×** | **2,250×** | 45,700× | 39,100× |
-| B — quoted | **4,830×** | **2,380×** | 43,900× | 49,100× |
+| Bridge | 237× | 228× | 1,400× | 1,380× |
+| A — Mirror | **2,410×** | **1,740×** | 5,920× | 6,390× |
+| B — quoted | **3,850×** | **2,040×** | 5,970× | 6,380× |
 
 Reading:
-- **The drop-in is ~3,600× faster than Spark single-threaded, not ~270×.** The REPORT §9 headline
-  table measures the bridge, which is the repo's two-layer path and is not proposed upstream (270×
-  here; 389× on the M1 with 4.1.2). The file proposed upstream is about **13×** faster again than
-  the bridge.
-- Spark's throughput *falls* from 1 to 8 threads (3,429 → 821) because its derivation serializes on
-  a global lock (REPORT §9d). The compile-time forms scale 2.2–6.2× (2.8–6.7× on the quiet
-  host).
-- **B is faster than A single-threaded: 1.33× on Lineitem, 1.06× on Mixed** (1.56× and 1.09× on the
-  quiet host). The allocation and the output are identical. The local M1 run showed the same
-  direction (B 10.9 M vs A 8.7 M on Lineitem). The cause is code shape, not work, and was not
-  investigated further. At 8 threads the two are within the error bars on Lineitem; B leads by 25%
-  on Mixed.
+- **The drop-in is ~2,400× faster than Spark single-threaded, not ~240×.** The REPORT §9 headline
+  table measures the bridge, which is the repo's two-layer path and is not proposed upstream (237×
+  here, 270× on the 9575F, 389× on the M1 with 4.1.2). The file proposed upstream is about **10×**
+  faster again than the bridge (16× for B).
+- Spark's throughput *falls* from 1 to 8 threads (4,767 → 3,611) because its derivation serializes
+  on a global lock (REPORT §9d). On the 9575F it fell much further, 3,429 → 821. The compile-time
+  forms scale 1.2–4.6× here, likely capped by memory bandwidth, and 2.8–6.7× on the quiet 9575F.
+- **B is faster than A single-threaded: 1.60× on Lineitem, 1.17× on Mixed** (1.56× and 1.09× on the
+  quiet 9575F, 1.33× and 1.06× on the busy one). The allocation and the output are identical. The
+  local M1 run showed the same direction (B 10.9 M vs A 8.7 M on Lineitem). The cause is code
+  shape, not work, and was not investigated further. At 8 threads here the two are equal, both at
+  the bandwidth ceiling; on the quiet 9575F B led by 3% on Lineitem and 10% on Mixed.
 
 ### 3b. Compile time: what the user pays in scalac
 
@@ -220,16 +230,17 @@ variant (a clean CI build).
 
 | | Bytecode per call site | Warm, N=100 (median / best) | Warm, N=25 (median) | Cold, N=100 (median) |
 |---|---:|---:|---:|---:|
-| A — Mirror | 1,668 B | 10.4 / 9.6 ms | 13.2 ms | 42.1 ms |
-| **B — quoted** | **1,157 B (−31%)** | **5.3 / 5.1 ms** | **9.4 ms** | **24.6 ms** |
-| Bridge | 2,087 B | 9.9 / 9.5 ms | 12.4 ms | 38.5 ms |
+| A — Mirror | 1,656 B | 11.7 / 11.6 ms | 14.2 ms | 32.9 ms |
+| **B — quoted** | **1,157 B (−30%)** | **5.4 / 5.2 ms** | **7.9 ms** | **20.5 ms** |
+| Bridge | 2,075 B | 10.4 / 10.4 ms | 12.7 ms | 30.9 ms |
 
-B compiles in about **half A's time** warm and **~0.6×** cold, and emits ~30% less bytecode per
-call site. (The quiet-host run on 4.1.2 measured A 9.0 / B 4.4 ms warm and 31.9 / 20.7 ms cold;
-same ratios.) The reason: B makes one direct tree walk, while A runs an implicit search per field
+B compiles in under **half A's time** warm and **~0.6×** cold, and emits ~30% less bytecode per
+call site. (Scala 3.9.0; on 3.8.1 the quiet 9575F run measured A 9.0 / B 4.4 ms warm and
+31.9 / 20.7 ms cold, and the busy one 10.4 / 5.3 ms and 42.1 / 24.6 ms; same ratios. 3.9.0 emits
+about 1% less bytecode for A and the same for B.) The reason: B makes one direct tree walk, while A runs an implicit search per field
 (`summonFrom` over every `given`) and an inline expansion. For scale: REPORT §9c's "~20 ms per type"
-is the M1's order of magnitude. On this machine every form costs about 5–10 ms per type warm and
-25–42 ms cold.
+is the M1's order of magnitude. On this machine every form costs about 5–12 ms per type warm and
+20–33 ms cold.
 
 ### 3c. Summary
 
@@ -242,9 +253,9 @@ is the M1's order of magnitude. On this machine every form costs about 5–10 ms
 | Spark's run-time rejections at compile time | data-carrying ADT, keyword field names | ADT, cycles, all invalid field names, unsupported types |
 | Enum / case-object codec | generated value table | generated value table |
 | Run-time allocation / output | 1,056 B, identical tree | 1,056 B, identical tree |
-| Throughput, 1 thread (Lineitem / Mixed) | 12.4 M / 1.83 M ops/s | 16.6 M / 1.94 M ops/s |
-| Bytecode per call site | 1,668 B | 1,157 B |
-| Warm scalac per type | ~10 ms | ~5.3 ms |
+| Throughput, 1 thread (Lineitem / Mixed) | 11.5 M / 1.93 M ops/s | 18.4 M / 2.26 M ops/s |
+| Bytecode per call site | 1,656 B | 1,157 B |
+| Warm scalac per type | ~12 ms | ~5.4 ms |
 | Source size | 197 code lines | 285 code lines |
 | Call-site ceremony | `import …AgnosticDerivation.given` + `Mirror.Of[T]` | none |
 | User-supplied leaf `given`s | yes (implicit search) | no (like Spark's `encoderFor`) |

@@ -1,0 +1,20 @@
+cold first derivation (incl. scala.reflect.runtime.universe init):    1006.7 ms
+second derivation (distinct type, universe warm):                      11.6 ms
+warm steady-state median (same type):                                 0.779 ms
+=> one-time cold-start overhead (cold - warm):                       1005.9 ms
+cold first derivation (incl. scala.reflect.runtime.universe init):    1016.6 ms
+second derivation (distinct type, universe warm):                      10.0 ms
+warm steady-state median (same type):                                 0.789 ms
+=> one-time cold-start overhead (cold - warm):                       1015.9 ms
+cold first derivation (incl. scala.reflect.runtime.universe init):    1011.1 ms
+second derivation (distinct type, universe warm):                      10.1 ms
+warm steady-state median (same type):                                 0.873 ms
+=> one-time cold-start overhead (cold - warm):                       1010.2 ms
+cold first derivation (incl. scala.reflect.runtime.universe init):     988.5 ms
+second derivation (distinct type, universe warm):                       7.9 ms
+warm steady-state median (same type):                                 0.905 ms
+=> one-time cold-start overhead (cold - warm):                        987.6 ms
+cold first derivation (incl. scala.reflect.runtime.universe init):    1002.6 ms
+second derivation (distinct type, universe warm):                      21.0 ms
+warm steady-state median (same type):                                 0.803 ms
+=> one-time cold-start overhead (cold - warm):                       1001.8 ms

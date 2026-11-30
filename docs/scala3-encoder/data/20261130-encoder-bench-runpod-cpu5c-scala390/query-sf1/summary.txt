@@ -1,0 +1,55 @@
+Real-query encoder benchmark — median of fresh-JVM reps (ms), SF=1
+
+==============================================================================
+workload: q6   (5 reps per side)
+==============================================================================
+phase                                baseline        proto      delta
+                                    (reflect)    (compile)           
+------------------------------------------------------------------------------
+JVM boot -> main()                      125.0        138.0     +13 ms
+encoder: 1st type (cold JVM)            921.4        566.4       1.6x
+SparkSession.builder -> ready           648.3        658.9     +11 ms
+encoder: 1st after session*              44.3         36.8      -8 ms
+encoder: remaining types                  0.0          0.0     ~equal
+query construction                     1019.3       1052.4     +33 ms
+first action -> result                 2241.7       2159.0     -83 ms
+TOTAL to first result                  5004.0       4615.0    -389 ms  <-- headline
+steady-state (per iteration)            796.4        763.7     -33 ms
+------------------------------------------------------------------------------
+baseline  total-to-first-result: median 5004  min 4893  max 5266 ms
+proto     total-to-first-result: median 4615  min 4594  max 5071 ms
+attributable to encoder derivation: 355 ms of the 389 ms total improvement
+  (remaining 34 ms is shared-path variance, not a claim: same Spark code both sides)
+steady-state ratio baseline/proto: 1.043  — at parity (expected: identical execution path)
+  (the typed lambda bodies are compiled by different Scala compilers on the two
+   sides, so a few % either way is that, not the encoder: the row path is
+   byte-identical by construction and verified in RowBytesParitySpec.)
+
+==============================================================================
+workload: wide   (5 reps per side)
+==============================================================================
+phase                                baseline        proto      delta
+                                    (reflect)    (compile)           
+------------------------------------------------------------------------------
+JVM boot -> main()                      124.0        139.0     +15 ms
+encoder: 1st type (cold JVM)            929.7        560.7       1.7x
+SparkSession.builder -> ready           658.1        659.7      +2 ms
+encoder: 1st after session*              47.0         36.6     -10 ms
+encoder: remaining types                 17.5          8.9       2.0x
+encoder: per additional type              2.9          1.5       2.0x
+query construction                        0.7          0.5     ~equal
+first action -> result                 4870.4       4724.7    -146 ms
+TOTAL to first result                  6677.0       6131.0    -546 ms  <-- headline
+steady-state (per iteration)           1494.7       1496.6      +2 ms
+------------------------------------------------------------------------------
+baseline  total-to-first-result: median 6677  min 6355  max 6818 ms
+proto     total-to-first-result: median 6131  min 5936  max 6423 ms
+attributable to encoder derivation: 378 ms of the 546 ms total improvement
+  (remaining 168 ms is shared-path variance, not a claim: same Spark code both sides)
+steady-state ratio baseline/proto: 0.999  — at parity (expected: identical execution path)
+  (the typed lambda bodies are compiled by different Scala compilers on the two
+   sides, so a few % either way is that, not the encoder: the row path is
+   byte-identical by construction and verified in RowBytesParitySpec.)
+
+* encoder: 1st after session — Spark's one-time init on first encoder use in a live
+  session. Both sides pay it; it is not a derivation cost. Use 'per additional type'.

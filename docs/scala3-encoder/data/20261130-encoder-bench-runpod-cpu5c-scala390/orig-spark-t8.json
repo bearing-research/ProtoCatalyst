@@ -1,0 +1,174 @@
+[
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "org.apache.spark.sql.protocatalyst.SparkEncoderDerivationBenchmarks.deriveLineitem",
+        "mode" : "thrpt",
+        "threads" : 8,
+        "forks" : 3,
+        "jvm" : "/opt/java/openjdk/bin/java",
+        "jvmArgs" : [
+            "--add-opens=java.base/sun.nio.fs=ALL-UNNAMED",
+            "--add-opens=java.base/java.lang=ALL-UNNAMED",
+            "--add-opens=java.base/java.util=ALL-UNNAMED",
+            "--add-opens=java.base/java.nio=ALL-UNNAMED",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED"
+        ],
+        "jdkVersion" : "21.0.13.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.13.1+2-LTS",
+        "warmupIterations" : 5,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 10,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 3514.308807782836,
+            "scoreError" : 143.92793873861385,
+            "scoreConfidence" : [
+                3370.3808690442224,
+                3658.2367465214497
+            ],
+            "scorePercentiles" : {
+                "0.0" : 3075.297194476886,
+                "50.0" : 3584.5036303179213,
+                "90.0" : 3763.685806046688,
+                "95.0" : 3794.4448030971225,
+                "99.0" : 3804.0859938409,
+                "99.9" : 3804.0859938409,
+                "99.99" : 3804.0859938409,
+                "99.999" : 3804.0859938409,
+                "99.9999" : 3804.0859938409,
+                "100.0" : 3804.0859938409
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    3650.6061215255686,
+                    3562.720669516117,
+                    3511.604112442123,
+                    3467.179326398181,
+                    3547.77871496577,
+                    3620.561728821067,
+                    3683.4056147583124,
+                    3606.2865911197255,
+                    3675.466465987093,
+                    3485.6752533459803
+                ],
+                [
+                    3314.946154676314,
+                    3373.5105223922737,
+                    3186.900769707354,
+                    3316.0122882609576,
+                    3355.811663659015,
+                    3275.017400448861,
+                    3189.7272953474626,
+                    3166.7795203931405,
+                    3075.297194476886,
+                    3199.1687286172664
+                ],
+                [
+                    3695.342918277281,
+                    3662.4493451839558,
+                    3804.0859938409,
+                    3652.6274160869957,
+                    3626.4918793122984,
+                    3786.556556124941,
+                    3717.2008761100183,
+                    3717.1278679958086,
+                    3766.7416020966793,
+                    3736.183641596764
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "org.apache.spark.sql.protocatalyst.SparkEncoderDerivationBenchmarks.deriveMixed",
+        "mode" : "thrpt",
+        "threads" : 8,
+        "forks" : 3,
+        "jvm" : "/opt/java/openjdk/bin/java",
+        "jvmArgs" : [
+            "--add-opens=java.base/sun.nio.fs=ALL-UNNAMED",
+            "--add-opens=java.base/java.lang=ALL-UNNAMED",
+            "--add-opens=java.base/java.util=ALL-UNNAMED",
+            "--add-opens=java.base/java.nio=ALL-UNNAMED",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED"
+        ],
+        "jdkVersion" : "21.0.13.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.13.1+2-LTS",
+        "warmupIterations" : 5,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 10,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 815.3311164759782,
+            "scoreError" : 22.28566723152169,
+            "scoreConfidence" : [
+                793.0454492444566,
+                837.6167837074998
+            ],
+            "scorePercentiles" : {
+                "0.0" : 755.8033074751985,
+                "50.0" : 814.811548239488,
+                "90.0" : 865.6238464473993,
+                "95.0" : 869.5301099352436,
+                "99.0" : 870.0800142844442,
+                "99.9" : 870.0800142844442,
+                "99.99" : 870.0800142844442,
+                "99.999" : 870.0800142844442,
+                "99.9999" : 870.0800142844442,
+                "100.0" : 870.0800142844442
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    786.6442516211365,
+                    755.8033074751985,
+                    803.6457395250106,
+                    791.701369888023,
+                    783.624099613348,
+                    824.7520111639869,
+                    791.307483439115,
+                    828.6903311278147,
+                    814.8521755328856,
+                    841.072487479036
+                ],
+                [
+                    764.379702870792,
+                    770.391727491359,
+                    781.9001805861072,
+                    806.9682674741748,
+                    799.6179287522901,
+                    798.6936188177822,
+                    814.7709209460907,
+                    780.7981544284419,
+                    817.1932497904145,
+                    789.2732690280845
+                ],
+                [
+                    858.5143579431317,
+                    821.374787395407,
+                    863.2211835174998,
+                    833.1931938507705,
+                    870.0800142844442,
+                    850.146864746682,
+                    869.0801881949884,
+                    818.975353576548,
+                    863.3958748743825,
+                    865.8713988444011
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    }
+]
+
+

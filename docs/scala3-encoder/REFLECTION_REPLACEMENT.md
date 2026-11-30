@@ -331,20 +331,23 @@ compile-time Scala 3 derivation has no runtime `<:<` and no lock.
 
 | Threads | Spark (reflective) ops/s | Ours (compile-time) ops/s | Speedup |
 |---:|---:|---:|---:|
-| 1 | 3,405 ± 66 | 938,105 ± 29k | **~276×** |
-| 8 | **953 ± 255** | 5,641,341 ± 263k | **~5,900×** |
-| scaling 1→8 | **0.28× (degrades)** | 6.0× | |
+| 1 | 4,837 ± 48 | 1,121,250 ± 2.3k | **~232×** |
+| 8 | **3,514 ± 144** | 5,041,311 ± 50k | **~1,435×** |
+| scaling 1→8 | **0.73× (degrades)** | 4.5× | |
 
 **Spark's derivation gets *slower* with more threads** (lock contention); ours scales with cores.
-*Caveats:* Spark 4.3.0 on 8 dedicated EPYC 9575F cores (RunPod `cpu5c`, busy host; REPORT §9),
-`-f3 -wi5 -i10` (publication time-axis fidelity; Graviton/Intel sweep still pending). The original
+*Caveats:* Spark 4.3.0, Scala 3.9.0, on 16 vCPU of an EPYC 4564P (RunPod `cpu5c`, quiet host;
+REPORT §9), `-f3 -wi5 -i10` (publication time-axis fidelity; Graviton/Intel sweep still pending).
+How much Spark degrades depends on the CPU: on 8 dedicated EPYC 9575F cores the same pair gave
+~276× and ~5,900×, with Spark at 0.28× and ours at 6.0×. The original
 measurement, on an Apple M1 with Spark 4.1.2, gave ~389× at 1 thread and ~2,365× at 8, with Spark
 at 0.72× and ours at 4.4× (4 perf + 4 efficiency cores). This measures **derivation** (building the
 encoder), not execution; and it's *not* "zero runtime" — ours is plain lock-free object construction.
 The `deriveMixed` variant (8 distinct types/op, no repeat) closes the "it's cached" loophole and
-shows the same shape: Spark 801→503→382→235 ops/s across 1→2→4→8 threads (degrades), ours
-258k→511k→752k→1.52M (scales). Compile-time cost of derivation: ~1.0s fixed + ~20ms/type of `scalac`
-(REPORT §9c). On a many-core server the gap widens: Spark stays flat/degrades, ours keeps scaling.
+shows the same shape: Spark 1,117→915→848→815 ops/s across 1→2→4→8 threads (degrades), ours
+258k→500k→912k→1.17M (scales); on the 9575F, 801→503→382→235 against 258k→511k→752k→1.52M. Compile-time cost of derivation: ~1.0s fixed + ~20ms/type of `scalac`
+(REPORT §9c). On a many-core server the gap widens: Spark stays flat/degrades, ours keeps scaling
+(the 9575F's 8-thread gap was about 4× the 4564P's).
 
 ---
 
@@ -413,8 +416,9 @@ shows the same shape: Spark 801→503→382→235 ops/s across 1→2→4→8 thr
     [`SCALA3_SUPERSET.md`](SCALA3_SUPERSET.md).
 - **M5 — Benchmark — ✅ DONE (`-f3`, local).** `SparkEncoderDerivationBenchmarks` (2.13) +
   `EncoderDerivationBenchmarks` (Scala 3). Result (§7.1, `-f3 -wi5 -i10`, Spark 4.3.0 on EPYC):
-  ~276× single-threaded, ~5,900× at 8 threads (originally ~389× / ~2,365× on the M1 with 4.1.2);
-  Spark *degrades* under concurrency (`ScalaSubtypeLock`), ours scales 6.0×. A
+  ~232× single-threaded, ~1,435× at 8 threads on the EPYC 4564P (~276× / ~5,900× on the EPYC
+  9575F; originally ~389× / ~2,365× on the M1 with 4.1.2); Spark *degrades* under concurrency
+  (`ScalaSubtypeLock`), ours scales 4.5× (6.0× on the 9575F). A
   `deriveMixed` pair (8 distinct types/op, no repeat — closes the "encoders are cached" loophole)
   confirms the degradation is the lock, not per-type cost. These numbers are for the bridge path;
   the drop-in is measured separately (`DerivationApproachBenchmarks`, REPORT §11c). Compile-time

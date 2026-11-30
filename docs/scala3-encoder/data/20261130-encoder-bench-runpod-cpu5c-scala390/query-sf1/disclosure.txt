@@ -1,0 +1,39 @@
+# Real-query encoder benchmark — disclosure
+
+Generated:     2026-11-30T03:19:05Z
+Scale factor:  1
+Reps:          5 fresh JVMs per (side x workload)
+Steady iters:  10 in-JVM repeats after the first result
+
+## Hardware / JVM
+
+OS:            Linux (x86_64)
+Cores:         32
+JDK:           21.0.13.1
+JAVA_HOME:     /opt/java/openjdk
+
+## Software
+
+Spark:         4.3.0 (unmodified, both halves)
+Scala:         baseline 2.13.18 / proto 3.9.0
+Git SHA:       unknown
+
+## What differs between the two halves
+
+Only the source of Encoder[T]:
+  baseline = ScalaReflection.encoderFor via spark.implicits (TypeTag, runtime reflection)
+  proto    = deriveAgnosticEncoder[T]   (compile-time derivation, no TypeTag)
+Queries, data, Spark configuration and execution path are identical.
+
+## Confounds to state when citing
+
+- The two halves run on different Scala versions (2.13 vs 3) because the baseline API only exists
+  on 2.13 and the replacement only on 3. Driver-side stdlib differences are therefore inside the
+  measurement. This is inherent to the comparison, not a choice.
+- Spark 4.3.0 carries both Scala-3 fixes, so neither half is patched. On 4.1.x/4.2.x a
+  Scala 3 driver needs spark-reflection-patch's earlier form to start a session at all.
+- local[*] on one machine: this measures driver-side cost, not cluster behaviour.
+
+## Methodology source
+
+docs/scala3-encoder/BENCHMARKS.md

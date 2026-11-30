@@ -202,11 +202,15 @@ for byte (134/134), and passed typed workloads: groupByKey, joinWith, parquet. B
 compile on master with only the package renamed. 4.3.0's reflective `encoderFor` and master's agree
 on the whole corpus (4.1.2 differed only in `LocalTimeEncoder`, now `LocalTimeEncoder(6)`), so both
 drop-ins name `DEFAULT_LOCAL_TIME_ENCODER` directly. Every cited benchmark (REPORT §9–§10b, §11c)
-was re-run on 4.3.0 on 2026-11-29 in one RunPod cpu5c run (`scripts/encoder-bench-pod.sh`, ~45 min,
-artifacts in `docs/scala3-encoder/data/20261129-encoder-bench-runpod-cpu5c-spark430/`). The host was
-busy (load 80–147), so the compile-time figures are 10–40% below the quiet 2026-11-28 run; Spark's
-baseline did not move. The §10 per-row TPC-H suites were not re-run. Those runs used Scala 3.8.1;
-the build moved to 3.9.0 on 2026-11-29 (full suite green; benchmarks not re-run on 3.9).
+was re-run on 2026-11-30 on Spark 4.3.0 + Scala 3.9.0 in one RunPod cpu5c run
+(`scripts/encoder-bench-pod.sh`, ~43 min; artifacts in
+`docs/scala3-encoder/data/20261130-encoder-bench-runpod-cpu5c-scala390/`). That pod landed on an AMD
+EPYC 4564P on a quiet host. The two earlier runs (2026-11-28 and 2026-11-29, Scala 3.8.1) landed on an
+EPYC 9575F and are kept as the cross-host check (REPORT §9). The pod type does not pin the CPU, and
+the 8-thread figures depend on it, in both directions: Spark's lock costs far more on the 9575F, and
+the compile-time forms stop near 21.5 M ops/s on the 4564P (likely memory bandwidth). So 8-thread
+ratios range from ~6,000× to ~74,000×. The single-threaded figures agree to within a factor of two
+across hosts. The §10 per-row TPC-H suites were not re-run.
 The probe compiles the real files plus the shared test corpus (`ParityCorpus.scala`,
 `ParitySamples.scala`): keep those two free of munit and of non-drop-in `protocatalyst.*` code.
 

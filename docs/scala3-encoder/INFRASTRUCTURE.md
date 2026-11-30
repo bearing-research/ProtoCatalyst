@@ -187,15 +187,18 @@ one strictly sequential script, which calls `derivation-bench-pod.sh` first:
 scripts/encoder-bench-pod.sh [repo_dir] [out_dir]   # adds gcc + make (TPC-H dbgen) to the above
 ```
 
-The cited run (2026-11-29, Spark 4.3.0) used a RunPod `cpu5c` CPU pod (16 vCPU = 8 dedicated EPYC
-9575F cores, `eclipse-temurin:21-jdk-jammy` + sbt 1.12.1): ~40 min of benchmarks, ~44 min of pod
-time at $0.56/hr (≈ $0.41). Its artifacts are committed in
-`docs/scala3-encoder/data/20261129-encoder-bench-runpod-cpu5c-spark430/`. The committed
+The cited run (2026-11-30, Spark 4.3.0, Scala 3.9.0) used a RunPod `cpu5c` CPU pod (16 vCPU of an
+AMD EPYC 4564P, `eclipse-temurin:21-jdk-jammy` + sbt 1.12.1): ~35 min of benchmarks, ~43 min of pod
+time at $0.56/hr (≈ $0.40). Its artifacts are committed in
+`docs/scala3-encoder/data/20261130-encoder-bench-runpod-cpu5c-scala390/`. The pod type does not pin
+the CPU model: two earlier runs (2026-11-28 and 2026-11-29) landed on 8 dedicated cores of an EPYC
+9575F, and their 8-thread figures differ from this one's by several times (REPORT §9, cross-host
+check). Record the model (`machine.txt` does) and compare multi-threaded figures only within one CPU. The committed
 `.sbtopts` pins the macOS Homebrew JDK; where that path does not exist, `derivation-bench-pod.sh`
 repoints it at `$JAVA_HOME` (`/opt/java/openjdk` on Temurin). Pick a machine whose cores are dedicated (check
 `cpuset.cpus.effective`), and record the host load average (`load.txt` does): dedicated cores do
-not isolate the shared L3 or memory bandwidth. A host at load 80–147 put the compile-time figures
-10–40% below a host at load 9–17 (REPORT §9). On the M1, local load from other jobs moved the
+not isolate the shared L3 or memory bandwidth. On the 9575F, a host at load 80–147 put the
+compile-time figures 10–40% below a host at load 9–17 (REPORT §9). On the M1, local load from other jobs moved the
 1-thread numbers by up to ±40%.
 
 ### 4.2b Multi-tenant experiment (operator view: throughput + tail latency)
@@ -214,9 +217,10 @@ sbt 'benchmarks/runMain protocatalyst.bench.MultiTenantDerivation'              
 ### 4.2c Cold-start probe (the everyday, concurrency-free cost)
 
 First reflective derivation in a fresh JVM (forces `scala.reflect.runtime.universe`) vs warm
-steady-state (REPORT §9). Reflective side only: its ~1.2–1.5 s also includes class loading and the
-first `ExpressionEncoder` construction, which the compile-time path pays too. The part compile-time
-derivation avoids is ~0.5 s per JVM, measured on both sides by the real-query benchmark (REPORT
+steady-state (REPORT §9). Reflective side only: its ~1.0 s (1.4–1.5 s on the 9575F) also includes
+class loading and the first `ExpressionEncoder` construction, which the compile-time path pays too.
+The part compile-time derivation avoids is ~0.36 s per JVM (~0.5 s on the 9575F), measured on both
+sides by the real-query benchmark (REPORT
 §10b). One number per fresh JVM, so run it a few times:
 
 ```bash
@@ -258,8 +262,8 @@ Full treatment is in `REPORT.md` §9c ("Measurement validity"); summary:
 
 - **sbt is not in the measured JVM.** JMH forks a fresh JVM per `-f`; sbt only launches it. Harness
   and class-loading overhead land in warmup, not measurement.
-- **Warmup excludes JIT + one-time init.** Spark's first-derivation cold start (~1.2–1.5 s in a
-  fresh JVM, ~0.5 s of it reflective cost the compile-time path avoids; REPORT §9, §10b) happens
+- **Warmup excludes JIT + one-time init.** Spark's first-derivation cold start (~1.0–1.5 s in a
+  fresh JVM, ~0.36–0.5 s of it reflective cost the compile-time path avoids; REPORT §9, §10b) happens
   during warmup, so the
   reported per-op Spark number *understates* real-world cost — a conservative bias against our own
   result.

@@ -39,7 +39,7 @@ accompany a SPARK JIRA on this topic.
 Spark's startup cost on a fresh JVM is currently dominated by:
 
 - `scala.reflect.runtime.universe` initialization and the reflective walk —
-  ~0.5 s of the **~1.2–1.5 s** first `ExpressionEncoder[T]()` call in a fresh
+  ~0.36–0.5 s of the **~1.0–1.5 s** first `ExpressionEncoder[T]()` call in a fresh
   JVM; the rest is class loading and encoder construction that a
   compile-time encoder pays too ([`REPORT.md`](REPORT.md) §9, §10b).
 - JVM startup + class loading (~300 ms baseline).
