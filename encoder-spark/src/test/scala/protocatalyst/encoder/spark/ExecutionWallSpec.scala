@@ -33,8 +33,9 @@ case class HasExtensions(id: UUID, when: OffsetDateTime, zoned: ZonedDateTime)
   * time (no `TypeTag`, no reflection) drives Spark's actual codegen ser/deser and round-trips real
   * values — turning the structural-parity oracle (`AgnosticEncoderBridgeSpec`) into *observed*
   * behavioral parity. The same corpus runs through **both** the repo's two-layer path (`roundTrip`) and
-  * the single-file drop-in `AgnosticDerivation.deriveAgnosticEncoder` (`roundTripDropIn`) — so the exact
-  * artifact a Spark maintainer would take is proven end-to-end, not validated only by proxy.
+  * the `Mirror` drop-in `AgnosticDerivation.deriveAgnosticEncoder` (`roundTripDropIn`) — so a file a
+  * Spark maintainer would take is proven end-to-end, not validated only by proxy. (The `scala.quoted`
+  * drop-in's round-trips are in `QuotedAgnosticDerivationSpec`.)
   */
 class ExecutionWallSpec extends FunSuite:
 
@@ -128,8 +129,8 @@ class ExecutionWallSpec extends FunSuite:
     assertEquals(back.set, c.set)
     assertEquals(back.arr.toSeq, c.arr.toSeq)
 
-  // === The same corpus, driven by the single-file drop-in `deriveAgnosticEncoder[T]` directly (no ===
-  // === bridge): the exact file a Spark maintainer takes, proven end-to-end through Spark's codegen. ===
+  // === The same corpus, driven by the Mirror drop-in `deriveAgnosticEncoder[T]` directly (no bridge): ===
+  // === a file a Spark maintainer would take, proven end-to-end through Spark's codegen. ===
 
   test("DROP-IN: flat product round-trips through Spark's real ser/deser"):
     val p = Person(7, "alice", active = true, score = 1.5)

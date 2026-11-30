@@ -31,8 +31,10 @@ compile-time derivation." Measuring and validating that requires both sides pres
 - **The baseline only exists on 2.13.** `ScalaReflection.encoderFor[T: TypeTag]` needs `TypeTag` and
   `scala.reflect.runtime` — neither exists on Scala 3. So the *baseline* (and the golden encoders we
   check against, and the patched `ScalaReflection` demonstrator) must be compiled as genuine 2.13.
-- **The replacement only exists on 3.** `ProtoEncoder.derived[T]` is built on Scala 3 `Mirror` /
-  `inline` / quotes. So the *replacement* must be compiled as Scala 3.
+- **The replacement only exists on 3.** Both drop-in derivations are Scala 3 macros —
+  `AgnosticDerivation` on `Mirror` / `inline`, `QuotedAgnosticDerivation` on `scala.quoted` — and so
+  is the in-repo `ProtoEncoder.derived[T]` (`Mirror` / `inline`). So the *replacement* must be
+  compiled as Scala 3.
 
 A single build with per-module `scalaVersion` lets the two interoperate on the same JVM, hardware,
 and JMH harness — the precondition for a fair comparison.
@@ -47,9 +49,9 @@ and JMH harness — the precondition for a fair comparison.
 |---|---|---|---|
 | `core`, `proto` | 3.9.0 | IR, protobuf (proto is Java-only) | none |
 | `encoder` | 3.9.0 | `ProtoEncoder` (compile-time derivation engine), `InlineRowSerializer` | none |
-| `encoder-spark` | 3.9.0 | **`AgnosticEncoderBridge`** (ProtoEncoder → Spark `AgnosticEncoder`), Arrow path | spark-sql/-catalyst 4.3.0 **via `for3Use2_13`** |
+| `encoder-spark` | 3.9.0 | The two drop-ins **`AgnosticDerivation`** (`Mirror`) and **`QuotedAgnosticDerivation`** (`scala.quoted`), each emitting Spark's `AgnosticEncoder` directly (recompiled under Spark's package by `dropInGuard`, `encoder-spark/drop-in-guard`); **`AgnosticEncoderBridge`** (ProtoEncoder → Spark `AgnosticEncoder`); Arrow path | spark-sql/-catalyst 4.3.0 **via `for3Use2_13`** |
 | `arrow`, `query` | 3.9.0 | Arrow IPC, query DSL | none / via encoder-spark |
-| `benchmarks` | 3.9.0 | JMH: our side (`EncoderDerivationBenchmarks`, …) | — |
+| `benchmarks` | 3.9.0 | JMH: our side (`EncoderDerivationBenchmarks`, `DerivationApproachBenchmarks`, …) | — |
 | `benchmark-spark` | **2.13.18** | JMH: Spark baseline (`SparkEncoderDerivationBenchmarks`) **and** the parity-golden generator (`AgnosticParityFixtures`) | spark-sql/-catalyst 4.3.0 (native 2.13) |
 | `spark-catalyst` | **2.13.18** | Spark-side integration / e2e parity harness | native 2.13 |
 | `spark-reflection-patch` | **2.13.18** | Spark 4.3.0's `ScalaReflection` with `findConstructor`'s companion-`apply` fallback de-reflected — the one Scala-3 wall still in the release (`FindConstructorFallbackSpec`). The two walls it used to carry (lazy `universe`, `SparkSession.lookupCompanion`) are stock since 4.3.0 (`DESIGN.md` §2.1.1, `UPSTREAMING.md` §1) | native 2.13 |
@@ -72,8 +74,8 @@ ExpressionEncoder.apply[T](enc: AgnosticEncoder[T])   // reflection-free; callab
 // (NOT  ExpressionEncoder.apply[T: TypeTag]()  — that routes through ScalaReflection.encoderFor)
 ```
 
-`AgnosticEncoderBridge.toAgnostic` produces the `AgnosticEncoder[T]`; from there Spark's pipeline is
-reused unchanged.
+Either drop-in's `deriveAgnosticEncoder[T]`, or `AgnosticEncoderBridge.toAgnostic` in-repo, produces
+the `AgnosticEncoder[T]`; from there Spark's pipeline is reused unchanged.
 
 ### 1.4 Scala 2.13 version and SemanticDB
 
@@ -118,11 +120,13 @@ asserted on the 3 side:
   writes for one fixed value per type into `rows/*.row`.
 - `encoder-spark` (3) — `AgnosticEncoderBridgeSpec` derives the same type with `ProtoEncoder.derived`
   + the bridge and asserts its canonical dump equals the golden.
-- `encoder-spark` (3) — `AgnosticDerivationSpec` does the same against the **same goldens** for the
-  single-macro upstream form (`AgnosticDerivation.deriveAgnosticEncoder`, REPORT §11b), which emits
-  `AgnosticEncoder` directly with no `ProtoType`/bridge layer.
-- `encoder-spark` (3) — `QuotedAgnosticDerivationSpec` and `MirrorDerivationAuditSpec`: the
-  `scala.quoted` alternative and the audit of the `Mirror` form (REPORT §11c).
+- `encoder-spark` (3) — `AgnosticDerivationSpec` and `QuotedAgnosticDerivationSpec` do the same
+  against the **same goldens** for the two drop-in forms, `AgnosticDerivation.deriveAgnosticEncoder`
+  (`Mirror`, REPORT §11b) and `QuotedAgnosticDerivation.deriveAgnosticEncoder` (`scala.quoted`,
+  REPORT §11c), which emit `AgnosticEncoder` directly with no `ProtoType`/bridge layer.
+  `QuotedAgnosticDerivationSpec` also asserts `==` with the `Mirror` form wherever both derive.
+- `encoder-spark` (3) — `MirrorDerivationAuditSpec`: the audit of the `Mirror` form, pinning where it
+  still differs from Spark (REPORT §11c).
 - `encoder-spark` (3) — `RowBytesParitySpec` serializes the same values through each derived encoder
   and asserts byte-identical `UnsafeRow`s against `rows/*.row`.
 - **A second golden set from Spark master.** `tools/master-goldens` (scala-cli, Scala 2.13.18)
@@ -162,8 +166,8 @@ sbt compile                                    # all modules (both Scala version
 sbt test                                       # full suite
 sbt encoderSpark/test                          # derivation parity + execution-wall e2e (Scala 3 side)
 sbt 'encoderSpark/testOnly *AgnosticEncoderBridgeSpec'   # structural parity only (ProtoEncoder + bridge)
-sbt 'encoderSpark/testOnly *AgnosticDerivationSpec'      # same goldens, single-macro upstream form
-sbt 'encoderSpark/testOnly *QuotedAgnosticDerivationSpec *MirrorDerivationAuditSpec'  # REPORT §11c audit
+sbt 'encoderSpark/testOnly *AgnosticDerivationSpec *QuotedAgnosticDerivationSpec'  # same goldens, both drop-ins
+sbt 'encoderSpark/testOnly *MirrorDerivationAuditSpec'   # where the Mirror form differs (REPORT §11c)
 sbt 'encoderSpark/testOnly *RowBytesParitySpec'          # UnsafeRow bytes == Spark's, per corpus type
 sbt 'encoderSpark/testOnly *ExecutionWallSpec'           # end-to-end round-trips
 sbt 'encoderSpark/testOnly *SparkSessionWallSpec'        # stock SparkSession.builder() on Scala 3
@@ -201,6 +205,17 @@ val enc      = ExpressionEncoder(agnostic).resolveAndBind()
 val row      = enc.createSerializer()(value)
 ```
 
+The drop-ins replace the first line and skip the bridge; the rest is the same:
+
+```scala
+import protocatalyst.encoder.spark.{AgnosticDerivation, QuotedAgnosticDerivation}
+
+val viaQuoted = QuotedAgnosticDerivation.deriveAgnosticEncoder[MyCaseClass] // no import, no Mirror bound
+
+import AgnosticDerivation.given                                            // the Mirror form's leaves
+val viaMirror = AgnosticDerivation.deriveAgnosticEncoder[MyCaseClass]      // needs Mirror.Of[MyCaseClass]
+```
+
 ---
 
 ## §3. Benchmarks
@@ -212,7 +227,7 @@ val row      = enc.createSerializer()(value)
 | Benchmark | Description |
 |-----------|-------------|
 | `EncoderDerivationBenchmarks` | Compile-time `AgnosticEncoder` derivation through the bridge (the headline; REPORT §9) |
-| `DerivationApproachBenchmarks` | The two upstream drop-ins (`Mirror`, `scala.quoted`) beside the bridge (REPORT §9, §11c) |
+| `DerivationApproachBenchmarks` | The two drop-in forms (`mirror*`, `quoted*`) beside the bridge (`bridge*`) (REPORT §9, §11c) |
 | `InlineSerializerBenchmarks` | Core per-row serialization/deserialization |
 | `ProtoEncoderBenchmarks` | Schema derivation (compile-time, measures residual construction) |
 | `CollectionBenchmarks` | Collection scaling (10, 100, 1000 elements) |
@@ -272,8 +287,10 @@ sbt "benchmarks/Jmh/run -prof gc AllocationBenchmarks"
 
 ### 3.3 Derivation benchmarks (the headline)
 
-Two suites, same JMH config, compared across thread counts. `deriveLineitem`/`deriveOrders` are
-single-type; `deriveMixed` derives 8 distinct types per op (no repeat — defeats any "it's cached"
+Spark's reflective suite against the compile-time suites (the bridge in
+`EncoderDerivationBenchmarks`, both drop-in forms and the bridge in `DerivationApproachBenchmarks`),
+same JMH config, compared across thread counts. `*Lineitem`/`*Orders` are single-type; `*Mixed`
+derives 8 distinct types per op (no repeat — defeats any "it's cached"
 objection):
 
 ```bash
@@ -281,16 +298,19 @@ objection):
 sbt 'benchmarkSpark/Jmh/run -f 1 -wi 3 -i 5 -t 1  SparkEncoderDerivationBenchmarks'
 sbt 'benchmarkSpark/Jmh/run -f 1 -wi 3 -i 5 -t 8  SparkEncoderDerivationBenchmarks'
 
-# Ours (compile-time, Scala 3) — scales with cores
+# Ours (compile-time, Scala 3) — scales with cores. This suite is the in-repo bridge path;
+# both drop-in forms (mirror*/quoted*) are in DerivationApproachBenchmarks (§3.4)
 sbt 'benchmarks/Jmh/run -f 1 -wi 3 -i 5 -t 1  EncoderDerivationBenchmarks'
 sbt 'benchmarks/Jmh/run -f 1 -wi 3 -i 5 -t 8  EncoderDerivationBenchmarks'
+sbt 'benchmarks/Jmh/run -f 1 -wi 3 -i 5 -t 1  DerivationApproachBenchmarks'
+sbt 'benchmarks/Jmh/run -f 1 -wi 3 -i 5 -t 8  DerivationApproachBenchmarks'
 
 # Publication fidelity: -f 3 -wi 5 -i 10 (the @Fork/@Warmup/@Measurement defaults on the classes)
 ```
 
 ### 3.4 Drop-in comparison and compile cost
 
-`EncoderDerivationBenchmarks` times the **bridge** path. The upstream drop-ins are timed by
+`EncoderDerivationBenchmarks` times the **bridge** path. The two drop-in forms are timed by
 `DerivationApproachBenchmarks`, which runs the Mirror form, the `scala.quoted` form and the bridge
 side by side (`mirror*`, `quoted*`, `bridge*` × `Lineitem`/`Mixed`). The `scalac` cost of each path is
 measured by `scripts/compile-bench/run.sh`. The whole REPORT §11c sequence (warm-up, both forms at 1
@@ -633,10 +653,10 @@ the hand-entered per-row tables earlier drafts carried. Treat those reports, not
 source of truth.
 
 **Why the compile-time path is faster.** The type analysis Spark does at runtime (walking `TypeTag`
-reflection, re-derived per call and uncached, REPORT §9b) happens once at `scalac` via `Mirror` /
-`inline`, so what runs is lock-free object construction. On the per-row side, specialized inline code
-replaces runtime type dispatch and Catalyst `Expression`-tree interpretation. The mechanism is in
-[REPORT §6](REPORT.md); the cost of moving the analysis to compile time is in REPORT §9c.
+reflection, re-derived per call and uncached, REPORT §9b) happens once at `scalac` (via `Mirror` /
+`inline` or a `scala.quoted` macro), so what runs is lock-free object construction. On the per-row
+side, specialized inline code replaces runtime type dispatch and Catalyst `Expression`-tree
+interpretation. The mechanism is in [REPORT §6](REPORT.md); the cost of moving the analysis to compile time is in REPORT §9c.
 
 ---
 
@@ -667,8 +687,8 @@ sbt "benchmarks/Jmh/run -i 1 -wi 1 -f 1 InlineSerializerBenchmarks.serializeSimp
 
 - [`REPORT.md`](REPORT.md) — the writeup (blocker → replacement → results → migration), incl. §9c
   validity.
-- [`DESIGN.md`](DESIGN.md) — bridge design, decisions, type map, beyond-Spark superset, milestones,
-  §2.1.1 wall patch.
+- [`DESIGN.md`](DESIGN.md) — bridge design, decisions, type map, beyond-Spark superset, milestones
+  (M7: the two drop-in forms), §2.1.1 wall patch.
 - [`UPSTREAMING.md`](UPSTREAMING.md) — upstream state and the step-by-step checklist.
 - [`DERIVATION_COMPARISON.md`](DERIVATION_COMPARISON.md) — `Mirror` vs `scala.quoted`, with the
   drop-in benchmark tables (§3).

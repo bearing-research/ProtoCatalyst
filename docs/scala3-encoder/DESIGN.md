@@ -1,8 +1,9 @@
 # Design: A compile-time replacement for Spark's Scala reflection surface
 
 **Status:** implemented. The bridge (M0–M3; M4 partial), the benchmarks (M5), the execution-wall
-patch (M6) and the single-macro drop-in `AgnosticDerivation` (M7) are done — see §10 and
-[`REPORT.md`](REPORT.md). The design below is kept as the record of how it was planned, together
+patch (M6) and the drop-in derivation (M7), in two implementations — `AgnosticDerivation`
+(`Mirror`/`inline`) and `QuotedAgnosticDerivation` (`scala.quoted`) — are done; see §10,
+[`REPORT.md`](REPORT.md) and [`DERIVATION_COMPARISON.md`](DERIVATION_COMPARISON.md). The design below is kept as the record of how it was planned, together
 with the type map against Spark's `AgnosticEncoder` (§7) and the catalog of behaviors beyond
 Spark's encoder model (§8).
 
@@ -52,16 +53,17 @@ Scala 3 superset · §9 Benchmark plan · §10 Milestones · §11 Non-goals · �
   AgnosticEncoder[T]` (no macro), in **`encoder-spark`** (already has Spark deps +
   `CrossVersion.for3Use2_13` + `SparkTypeMapping`). Rejection is therefore *runtime* (D3); a
   later `inline` wrapper could surface it at compile time if the report wants that claim. (Done:
-  the single-macro drop-in, M7, rejects it at compile time.)
+  both drop-in forms, M7, reject it at compile time.)
 - **D5 — derivation scope:** case classes + tuples + existing `ProtoEncoder` givens; **concrete
   types only** (abstract `T` → compile error); non-case-class `DefinedByConstructorParams`
-  deferred; **Scala 3 `enum` + Java enum in, `scala.Enumeration#Value` out**.
+  deferred; **Scala 3 `enum` + Java enum in, `scala.Enumeration#Value` out**. (This is
+  `ProtoEncoder`'s scope; the `scala.quoted` drop-in, M7, does derive `Enumeration#Value`, §7.3.)
 - **D6 — parity oracle:** goldens from a Scala 2.13 helper (`encoderFor[T: TypeTag]`), structural
   compare. *As implemented:* not case-class `==` (the corpus classes live in different packages on
   each side, so their `ClassTag`s can never be equal) but a canonical dump of every non-closure field
   — library classes by full name, corpus classes by simple name (REPORT §8) — plus byte-level
   `UnsafeRow` goldens (`RowBytesParitySpec`). Case-class `==` is used where both sides are Scala 3
-  (drop-in vs bridge vs quoted macro).
+  (`Mirror` drop-in vs `scala.quoted` drop-in vs bridge).
 
 ---
 
@@ -119,7 +121,9 @@ ProtoEncoder[T]  ──(new bridge)──►  AgnosticEncoder[T]  ──►  Exp
 ```
 
 This is the encoder-level analog of what `SparkTypeMapping` already does at the schema level
-(`ProtoType → DataType`).
+(`ProtoType → DataType`). (That was the plan for the in-repo path. Inside Spark there is no second
+IR, so the upstream form, M7, skips the lowering: either drop-in emits `AgnosticEncoder[T]`
+directly.)
 
 ### 2.1 Secondary reflection surface (found in M0)
 
@@ -141,7 +145,7 @@ which trips that eager `val universe`) finds it in **only 3 files, via 5 members
 
 | Member | Site | Kind | Replacement |
 |---|---|---|---|
-| `encoderFor` | `ExpressionEncoder` | the primary blocker | `ProtoEncoder` + this bridge |
+| `encoderFor` | `ExpressionEncoder` | the primary blocker | compile-time derivation: either drop-in (M7), or in-repo `ProtoEncoder` + this bridge |
 | `schemaFor` | `literals` (typed `Literal`) | derivation family | falls out (`deriveSchema`) |
 | `Schema` | `ExpressionEncoder` | type reference | trivial |
 | `encodeFieldNameToIdentifier` | `Invoke` | genuine scala-reflect (name-mangling) | `scala.reflect.NameTransformer.encode` |
@@ -200,7 +204,7 @@ Scala 3*, and it pinpoints the entire surface.
 stock **2.13** jars without forking. A Scala-3 Spark has no `scala.reflect.runtime.universe` on the
 classpath, so there is no eager `val universe` to make lazy and no `TermName` mangler to swap — that
 code simply isn't written. The end-state therefore *deletes* the reflective surface rather than
-patching it: `encoderFor` becomes the Mirror macro (M7), and the two non-derivation utilities relocate
+patching it: `encoderFor` becomes a compile-time macro (either drop-in form, M7), and the two non-derivation utilities relocate
 (`encodeFieldNameToIdentifier` → `NameTransformer`, pure string work; `findConstructor` → Java
 reflection), after which the `ScalaReflection` object can be removed. So the migration decouples the
 typed pipeline from **Scala runtime** reflection by deletion. That scope is exact: *Java* reflection
@@ -229,7 +233,8 @@ them. Three ways to fix that:
 
 **Resolved: (A)** (see §0) — preserves the engine-independent thesis and mirrors how `ProtoType` +
 `SparkTypeMapping` already work. The `clsTag` refinement bounds it to exposing the three composite
-kinds only.
+kinds only. (For the upstream form, M7 later took route (B): inside Spark there is no `ProtoEncoder`
+to duplicate, so (B)'s cost disappears. Both drop-ins are such direct derivations.)
 
 ---
 
@@ -329,7 +334,9 @@ where it doesn't:
 **Out:** `JavaBeanEncoder`/`JavaTypeInference` (Java reflection — works on Scala 3, *not* a blocker —
 even though a `JavaBeanEncoder` analog exists in `encoder/`, it's excluded from the claim);
 `Row`/`UnboundRowEncoder` (already reflection-free); `UDTEncoder` (annotation lookup — deferrable);
-inner-class `outerPointerGetter`.
+inner-class `outerPointerGetter`. (This is the scope of the bridge path. The `scala.quoted` drop-in,
+M7, later covered `UDTEncoder` and the outer pointer too; the `Mirror` drop-in does not.
+[DERIVATION_COMPARISON §1b, §2](DERIVATION_COMPARISON.md).)
 
 ---
 
@@ -373,7 +380,10 @@ whole parity corpus except `LocalTime` (now `LocalTimeEncoder(6)`), and agrees w
 > **rejects** `java.lang.Character`, Java enums, and `java.util.Date` (no faithful Spark target). Rows
 > marked ➕ below describe core `ProtoEncoder` support; see §4 and §8 for which are actually bridged.
 > The drop-ins (`AgnosticDerivation`, `QuotedAgnosticDerivation`) emit Spark's own encoders and are
-> wider than the bridge: they also cover Java enums, `LocalTime`, and the Spark-class leaves.
+> wider than the bridge: they also cover Java enums, `LocalTime`, and the Spark-class leaves. The
+> `scala.quoted` one is wider again: `scala.Enumeration#Value`, `@SQLUserDefinedType`/
+> `UDTRegistration`, value-class fields and inner-class outer pointers, which the `Mirror` one
+> rejects or gets wrong ([DERIVATION_COMPARISON §1b](DERIVATION_COMPARISON.md)).
 
 - **Type-level parity is effectively complete** for the surface area that
   matters to Dataset[T] users: every primitive, boxed primitive, string,
@@ -494,10 +504,10 @@ Legend: ✅ matches, ✳️ matches with caveat, ➕ ProtoCatalyst has it / Spar
 | `ArrayEncoder[E]`                                | `arrayEncoder[T]`          | `ArrayType(elem, containsNull = elem.nullable)`.                                        | ✅ |
 | `IterableEncoder[C, E]` (Seq/List/Set/Vector/…)  | `seqEncoder/listEncoder/vectorEncoder/setEncoder` | `ArrayType(elem, containsNull = elem.nullable)`. ProtoCatalyst lacks `lenientSerialization`; mostly relevant for `Row` encoders. | ✳️ |
 | `MapEncoder[C, K, V]`                            | `mapEncoder[K, V]`         | `MapType(k, v, valueContainsNull = v.nullable)`.                                        | ✅ |
-| `ProductEncoder[K]` (case classes & tuples)      | `ProtoEncoder.derived[T]` (via Scala 3 `Mirror.ProductOf`) + explicit Tuple2..22 givens | Spark uses Scala-2 `TypeTag` reflection; ProtoCatalyst uses compile-time `Mirror`. Same resulting `StructType`. | ✅ |
+| `ProductEncoder[K]` (case classes & tuples)      | `ProtoEncoder.derived[T]` (via Scala 3 `Mirror.ProductOf`) + explicit Tuple2..22 givens | Spark uses Scala-2 `TypeTag` reflection; ProtoCatalyst uses compile-time `Mirror`. Same resulting `StructType`. Drop-ins: both emit `ProductEncoder`; only the `scala.quoted` one follows Spark on value-class fields (the `Mirror` one rejects them) and fills the inner-class outer pointer (the `Mirror` one leaves it `None`). | ✅ |
 | `RowEncoder(fields)` / `UnboundRowEncoder`       | `RowEncoder` (over `ProtoRow`) | We model rows over our `ProtoRow`, not `org.apache.spark.sql.Row`. Bridge in `spark-catalyst`. | ✳️ |
 | `JavaBeanEncoder`                                | `JavaBeanEncoder.apply[T](beanClass)` | Runtime introspection in both; same `StructType` layout.                          | ✅ |
-| `UDTEncoder[E]` (annotation + registry)          | `ProtoUDT[T]` + `udtEncoder` | Equivalent shape; ProtoCatalyst registers via given UDT in scope instead of Java annotation. | ✳️ |
+| `UDTEncoder[E]` (annotation + registry)          | `ProtoUDT[T]` + `udtEncoder` | Equivalent shape; ProtoCatalyst registers via given UDT in scope instead of Java annotation. Drop-ins: the `scala.quoted` one emits `UDTEncoder` for `@SQLUserDefinedType` and for `UDTRegistration`'s Spark-provided types; the `Mirror` one derives an annotated class as a plain struct (wrong schema) and rejects registry types. | ✳️ |
 | `TransformingEncoder[I, O]` (Kryo, Java serialization) | `TransformingEncoder[T]` with `BinaryCodec` (Kryo, Java serialization, Fory) | Both produce `BinaryType` storage. ProtoCatalyst adds Fory; Spark does not.       | ✳️ |
 
 ### 7.4 Semantic divergences (worth calling out in the report)
@@ -555,9 +565,12 @@ Legend: ✅ matches, ✳️ matches with caveat, ➕ ProtoCatalyst has it / Spar
 ## 8. Beyond Spark: the Scala 3 superset
 
 §7 covers the **faithful subset** — where our compile-time derivation reproduces Spark's reflective
-`ScalaReflection.encoderFor` structurally (§5). The derivation exists in two forms: the single-macro
-drop-in proposed upstream (`AgnosticDerivation.deriveAgnosticEncoder`) and the repo's two-layer
-`ProtoEncoder → AgnosticEncoder` bridge; where they behave differently, the entries below say so.
+`ScalaReflection.encoderFor` structurally (§5). The derivation exists in three forms: two drop-ins,
+either of which could replace `encoderFor` upstream — `AgnosticDerivation.deriveAgnosticEncoder`
+(`Mirror`/`inline`) and `QuotedAgnosticDerivation.deriveAgnosticEncoder` (`scala.quoted`; the form
+[DERIVATION_COMPARISON §4](DERIVATION_COMPARISON.md) recommends) — and the repo's two-layer
+`ProtoEncoder → AgnosticEncoder` bridge, which stays in-repo. Where they behave differently, the
+entries below say so.
 This section catalogs the **Scala-3 superset**: behaviors that diverge from, or exceed, Spark's
 encoder model *because of Scala 3*.
 
@@ -572,10 +585,10 @@ where it's implemented, and how it's validated.
 | | |
 |---|---|
 | **Spark** | `ScalaReflection.encoderFor[T: TypeTag]`, driven by `scala.reflect.runtime.universe`. |
-| **Ours** | `scala.deriving.Mirror.Of[T]` + `inline` (`summonInline`, `erasedValue`, `constValue`), in either form: the drop-in `AgnosticDerivation.deriveAgnosticEncoder[T]` (emits `AgnosticEncoder` directly) or `ProtoEncoder.derived[T]` lowered by the bridge. No `TypeTag`, no runtime reflection. |
-| **Why Scala 3** | `TypeTag` and `scala.reflect.runtime.universe` **do not exist for Scala 3 types** — `ScalaReflection` cannot be ported, only re-derived via Mirrors. This is *the* structural blocker for Spark-on-Scala-3 and the reason the project exists. |
-| **Impl** | Drop-in: `encoder-spark/…/AgnosticDerivation.scala`. Two-layer: `encoder/…/ProtoEncoder.scala` (`derived`, `deriveProduct`, `deriveEnum`, `summonEncoder`); `encoder-spark/…/AgnosticEncoderBridge.scala` (`toAgnostic`). |
-| **Validation** | The entire faithful-subset parity suite (`AgnosticDerivationSpec` for the drop-in, `AgnosticEncoderBridgeSpec` for the bridge, same goldens) — every structurally-identical result (canonical dump, modulo class-name normalization) is produced with zero `TypeTag`. |
+| **Ours** | Compile-time derivation, in one of three forms. The two drop-ins emit `AgnosticEncoder` directly: `AgnosticDerivation.deriveAgnosticEncoder[T]` resolves `given` leaves and `scala.deriving.Mirror.ProductOf`/`SumOf` with `inline` (`summonInline`, `erasedValue`, `constValue`); `QuotedAgnosticDerivation.deriveAgnosticEncoder[T]` is a `scala.quoted` macro that walks `TypeRepr.of[T]` in `encoderFor`'s case order, with its `<:<` tests and error conditions. In-repo, `ProtoEncoder.derived[T]` (also `Mirror`/`inline`) is lowered by the bridge. No `TypeTag`, no runtime reflection. |
+| **Why Scala 3** | `TypeTag` and `scala.reflect.runtime.universe` **do not exist for Scala 3 types** — `ScalaReflection` cannot run as-is, only be re-derived at compile time (by `Mirror`s, or by a `scala.quoted` walk of the same cases). This is *the* structural blocker for Spark-on-Scala-3 and the reason the project exists. |
+| **Impl** | Drop-ins: `encoder-spark/…/AgnosticDerivation.scala`, `encoder-spark/…/QuotedAgnosticDerivation.scala`. Two-layer: `encoder/…/ProtoEncoder.scala` (`derived`, `deriveProduct`, `deriveEnum`, `summonEncoder`); `encoder-spark/…/AgnosticEncoderBridge.scala` (`toAgnostic`). |
+| **Validation** | The entire faithful-subset parity suite (`AgnosticDerivationSpec` and `QuotedAgnosticDerivationSpec` for the drop-ins, `AgnosticEncoderBridgeSpec` for the bridge, same goldens; `RowBytesParitySpec` for the bytes) — every structurally-identical result (canonical dump, modulo class-name normalization) is produced with zero `TypeTag`. |
 
 > Corollary: even *running* Spark's serializer codegen from a Scala 3 process crashed on stock
 > 4.1.x and 4.2.x, because of the eager `val universe` (§2.1); 4.3.0 no longer has that wall
@@ -590,9 +603,9 @@ enum Color { case Red, Green, Blue }
 | | |
 |---|---|
 | **Spark** | **No encoder.** `ScalaReflection` knows only `scala.Enumeration#Value` (the Scala-2 enum); a Scala 3 `enum` is a different construct (sealed abstract class + singletons) the 2.13 type world can't reference. |
-| **Ours** | `TransformingEncoder(clsTag, StringEncoder, name-codec, nullable = true)`. Also for a sealed family of `case object`s (drop-in and quoted macro). |
-| **Why this shape** | Faithful round-trip: a bare `StringEncoder` would deserialize to a `String`, losing the enum. The codec maps `Color ↔ "Red"` by case name. The bridge's codec uses **Java** reflection (`Color$.MODULE$.valueOf`) — *not* the `scala.reflect.runtime` we eliminate — at ser/deser time; the drop-in's and the quoted macro's use a table of the case values generated at compile time, with no reflection at all. |
-| **Impl** | Bridge: `AgnosticEncoderBridge.scala`: `StringType` case detects `scala.reflect.Enum.isAssignableFrom(clsTag.runtimeClass)` → `scala3EnumEncoder`. `ProtoEncoder` side: `deriveEnum` → all-singleton → `makeEnumEncoder` (`StringType`). Drop-in: `AgnosticDerivation.deriveSum` emits the same `TransformingEncoder`-over-String shape for an all-singleton sum; its codec is built at compile time rather than calling `valueOf` through Java reflection (see the file). |
+| **Ours** | `TransformingEncoder(clsTag, StringEncoder, name-codec, nullable = true)`. Also for a sealed family of `case object`s (both drop-ins). |
+| **Why this shape** | Faithful round-trip: a bare `StringEncoder` would deserialize to a `String`, losing the enum. The codec maps `Color ↔ "Red"` by case name. The bridge's codec uses **Java** reflection (`Color$.MODULE$.valueOf`) — *not* the `scala.reflect.runtime` we eliminate — at ser/deser time; both drop-ins use a table of the case values generated at compile time, with no reflection at all. |
+| **Impl** | Bridge: `AgnosticEncoderBridge.scala`: `StringType` case detects `scala.reflect.Enum.isAssignableFrom(clsTag.runtimeClass)` → `scala3EnumEncoder`. `ProtoEncoder` side: `deriveEnum` → all-singleton → `makeEnumEncoder` (`StringType`). Drop-ins: `AgnosticDerivation.deriveSum`, and the enum / sealed-family case of `QuotedAgnosticDerivation`'s type walk (checked before the product case), emit the same `TransformingEncoder`-over-String shape for an all-singleton sum; the codec is built at compile time rather than calling `valueOf` through Java reflection (see the files). |
 | **Validation** | Self-consistency: `canonical(Color) == "Transforming[Color,StringEncoder]"` for both forms (`AgnosticEncoderBridgeSpec`, `AgnosticDerivationSpec`), and round-trips of an enum and a sealed case-object family through Spark's ser/deser (`ExecutionWallSpec`, `MirrorDerivationAuditSpec`, `QuotedAgnosticDerivationSpec`). No Spark golden possible. |
 
 ### 8.3 Scala 3 `enum` (data-carrying) / sealed-trait ADTs — sum types
@@ -605,11 +618,11 @@ enum Shape { case Circle(r: Double); case Square(s: Double) }   // or a sealed t
 |---|---|
 | **Spark** | **No representation.** `AgnosticEncoder` has only `ProductEncoder` (struct) — there is *no sum-type encoder* in Spark's model at all. |
 | **ProtoEncoder (own engine)** | **Does** encode them: `makeSumEncoder` → `ProtoType.SumType("_type", variants)` with a discriminated-union schema (`_type: String`, `_ordinal: Int`, plus per-variant data). This is a Scala-3 capability *beyond* Spark, usable by the project's own engine/serializers. |
-| **Drop-in → Spark** | **Compile-time rejection.** `AgnosticDerivation.deriveSum` calls `scala.compiletime.error` for a sum with any data-carrying case, so `deriveAgnosticEncoder[Shape]` does not compile. |
+| **Drop-ins → Spark** | **Compile-time rejection**, in both forms. `AgnosticDerivation.deriveSum` calls `scala.compiletime.error` for a sum with any data-carrying case; `QuotedAgnosticDerivation` aborts the macro with "Cannot derive an AgnosticEncoder for the data-carrying ADT …" and the field path. Either way `deriveAgnosticEncoder[Shape]` does not compile. |
 | **Bridge → Spark** | **Clean rejection, at runtime.** `ProtoEncoder` derives the sum type, so the failure comes at invocation, when the bridge lowers the `SumType` and throws `IllegalArgumentException` with: *"data-carrying Scala 3 enum / sealed-trait ADT — Spark's AgnosticEncoder has no sum-type representation (a Scala-3 capability Spark's encoder model would need to grow)."* |
 | **Why reject (not coerce)** | Faking a sum type as a nullable struct-of-all-variants would be lossy/ambiguous. The honest signal is: this is a real gap *in Spark's model*, not in ours — a concrete item a Scala-3-ported Spark would add. |
-| **Impl** | Drop-in: `AgnosticDerivation.deriveSum`. Bridge: `AgnosticEncoderBridge.scala` `SumType` case (reject); `ProtoEncoder.makeSumEncoder` / `SumEncoder`. |
-| **Validation** | Drop-in: `AgnosticDerivationSpec` asserts the call fails to type-check. Bridge: it throws `IllegalArgumentException` containing `"sum-type"`. |
+| **Impl** | Drop-ins: `AgnosticDerivation.deriveSum`; the enum / sealed-family case in `QuotedAgnosticDerivation`. Bridge: `AgnosticEncoderBridge.scala` `SumType` case (reject); `ProtoEncoder.makeSumEncoder` / `SumEncoder`. |
+| **Validation** | Drop-ins: `AgnosticDerivationSpec` and `QuotedAgnosticDerivationSpec` assert the call fails to type-check. Bridge: it throws `IllegalArgumentException` containing `"sum-type"`. |
 
 ### 8.4 Collection / `Option` / `Map` of a case class (inline-given composition)
 
@@ -652,9 +665,9 @@ internal `spark.sql.timeType.enabled` is set). The drop-in derivations do cover 
 
 | Behavior | Spark | Ours | Validation |
 |---|---|---|---|
-| Derivation engine | `TypeTag` + runtime reflection | `Mirror`/`inline`, no reflection | whole parity suite |
+| Derivation engine | `TypeTag` + runtime reflection | compile time (`Mirror`/`inline` or `scala.quoted`), no reflection | whole parity suite |
 | Simple Scala 3 `enum`, sealed `case object` family | none | `TransformingEncoder` over String (name codec) | self-consistency + round-trip |
-| Data-carrying ADT / sum type | none | engine: discriminated union; to Spark: compile error (drop-in) / runtime reject (bridge) | self-consistency |
+| Data-carrying ADT / sum type | none | engine: discriminated union; to Spark: compile error (both drop-ins) / runtime reject (bridge) | self-consistency |
 | Collection/Option/Map of case class | reflection | `inline given` + `summonEncoder` | parity (has golden) |
 | UUID / OffsetDateTime / ZonedDateTime | reject | **`TransformingEncoder` over String** (lossless codec) | self-consistency + e2e round-trip |
 | java.util.Date / LocalTime | reject | reject (not bridged); the drop-ins cover `LocalTime` | n/a (`LocalTime` in the drop-ins: `Timed` golden) |
@@ -737,7 +750,8 @@ are measured in [DERIVATION_COMPARISON §3](DERIVATION_COMPARISON.md).
   `ExecutionWallSpec`.)*
 - **M3 — Parity harness — ✅ DONE.** Structural parity vs `ScalaReflection.encoderFor` over the
   corpus: goldens generated on 2.13 by `AgnosticParityFixtures`, asserted on Scala 3 by
-  `AgnosticEncoderBridgeSpec` (bridge) and `AgnosticDerivationSpec` (drop-in, M7). The schema of an
+  `AgnosticEncoderBridgeSpec` (bridge), `AgnosticDerivationSpec` and `QuotedAgnosticDerivationSpec`
+  (the two drop-ins, M7). The schema of an
   `ExpressionEncoder` built from the derived encoder is checked for `Person`.
 - **M4 — Tail / Scala-3 superset — partial.** Reproduce Spark where it has an encoder, define
   behavior where it doesn't (§5.1); the per-behavior catalog is §8.
@@ -746,14 +760,14 @@ are measured in [DERIVATION_COMPARISON §3](DERIVATION_COMPARISON.md).
   - ✅ **Data-carrying Scala 3 enum / sealed-trait ADT** → clean rejection (§8.3).
   - ✅ **String-backed extensions** `UUID`, `OffsetDateTime`, `ZonedDateTime` → `TransformingEncoder`
     over `StringEncoder`, validated by round-trip (§8.5).
-    Java enums (`JavaEnumEncoder`) are now in the drop-in and the quoted macro, parity-tested with
+    Java enums (`JavaEnumEncoder`) are now in both drop-ins, parity-tested with
     JDK enums (`DayOfWeek`, `TimeUnit`), so no shared `.java` enum was needed; the bridge still lacks
     them. Still deferred: `java.util.Date`.
 - **M5 — Benchmark — ✅ DONE (`-f3`).** `SparkEncoderDerivationBenchmarks` (2.13) +
   `EncoderDerivationBenchmarks` (Scala 3), plus a `deriveMixed` pair (8 distinct types/op, no repeat
   — closes the "encoders are cached" loophole) that confirms the degradation is the lock
   (`ScalaSubtypeLock`), not per-type cost. Results in §9.1 and [REPORT §9](REPORT.md). These
-  numbers are for the bridge path; the drop-in is measured separately (`DerivationApproachBenchmarks`,
+  numbers are for the bridge path; both drop-ins are measured separately (`DerivationApproachBenchmarks`,
   REPORT §11c, [DERIVATION_COMPARISON §3](DERIVATION_COMPARISON.md)). Compile-time cost:
   `scripts/compile-bench/` (REPORT §9c, §11c). Remaining: cross-arch EC2 sweep.
 - **M6 — Break the execution wall — ✅ DONE (§2.1.1; upstream, stock since Spark 4.3.0).**
@@ -762,18 +776,34 @@ are measured in [DERIVATION_COMPARISON §3](DERIVATION_COMPARISON.md).
   classpath. `ExecutionWallSpec` then round-trips real values (29 cases across the corpus) through
   Spark's **unmodified** codegen ser/deser **from a Scala 3 process** — turning structural parity
   into observed behavioral parity. Full `encoder-spark` suite stays green.
-- **M7 — Single-macro upstream form — ✅ DONE (REPORT §11b).** The in-repo path is two layers
+- **M7 — Single-macro upstream form — ✅ DONE (REPORT §11b, §11c).** The in-repo path is two layers
   (`ProtoEncoder.derived` → `AgnosticEncoderBridge.toAgnostic`) only because `ProtoEncoder` also
   targets non-Spark backends. Inside Spark there is no second IR, so the upstream artifact collapses to
-  a *single* `Mirror`/`inline` macro: `AgnosticDerivation.deriveAgnosticEncoder[T]` (`encoder-spark`)
-  emits `AgnosticEncoder` directly — no `ProtoType`, no bridge. `AgnosticDerivationSpec` validates it
-  against the **same** goldens the bridge passes (§5; full corpus + Scala-3 enum + UUID/Offset/Zoned
-  extensions, 20 cases), and `ExpressionEncoder` builds from it. One improvement the out-of-tree
-  runtime bridge can't make: a data-carrying ADT is rejected at **compile time**
-  (`scala.compiletime.error`), not at invocation. This is the file a `spark-sql-encoder-3` module would
-  ship in place of `encoderFor`. (It still consumes Spark's `AgnosticEncoder` from the 2.13 jars via
-  `for3Use2_13`; compiling `spark-sql-api` itself on Scala 3 — whose encoder closure couples through
-  `DataType` to the SQL parser + json4s — is the larger, separate step in REPORT §13.)
+  a *single* macro that emits `AgnosticEncoder` directly — no `ProtoType`, no bridge. It exists in two
+  implementations, both in `encoder-spark`:
+  - `AgnosticDerivation.deriveAgnosticEncoder[T]` — `Mirror`/`inline`: implicit resolution over
+    `given` leaves plus `Mirror.ProductOf`/`SumOf`; the call site needs `import AgnosticDerivation.given`
+    and a `Mirror.Of[T]`. `AgnosticDerivationSpec` validates it against the **same** goldens the
+    bridge passes (§5; full corpus + Scala-3 enum + UUID/Offset/Zoned extensions, 20 cases at the
+    time), and `MirrorDerivationAuditSpec` pins where it still differs from Spark.
+  - `QuotedAgnosticDerivation.deriveAgnosticEncoder[T]` — `scala.quoted`: a compile-time `TypeRepr`
+    walk that transliterates `encoderFor` case for case (same order, `<:<` tests and error
+    conditions); no import, no `Mirror` bound. It also covers what a `Mirror` cannot see
+    (`@SQLUserDefinedType`/`UDTRegistration`, `scala.Enumeration`, value-class fields, outer
+    pointers, Spark's `newBuilder` rule) and raises Spark's run-time rejections at compile time with
+    the error class and path. `QuotedAgnosticDerivationSpec` validates it against the same goldens
+    and asserts `==` with the `Mirror` form wherever both derive.
+
+  Both depend only on Spark's encoder model and the stdlib, both are recompiled under Spark's
+  package by `dropInGuard`, both match the byte goldens (`RowBytesParitySpec`) and both pass on the
+  master nightly (`tools/master-probe`). `ExpressionEncoder` builds from either. One improvement the
+  out-of-tree runtime bridge can't make: a data-carrying ADT is rejected at **compile time**, not at
+  invocation. Either file is what a `spark-sql-encoder-3` module would ship in place of `encoderFor`;
+  [DERIVATION_COMPARISON §4](DERIVATION_COMPARISON.md) recommends the `scala.quoted` form and keeps
+  the `Mirror` form as the simpler alternative. (Both still consume Spark's `AgnosticEncoder` from
+  the 2.13 jars via `for3Use2_13`; compiling `spark-sql-api` itself on Scala 3 — whose encoder
+  closure couples through `DataType` to the SQL parser + json4s — is the larger, separate step in
+  REPORT §13.)
 
 ---
 

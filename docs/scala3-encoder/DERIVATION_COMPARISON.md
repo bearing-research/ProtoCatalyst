@@ -2,7 +2,7 @@
 
 **Status (2026-11-28):** both implemented, both checked against Spark-generated structural and
 byte-level goldens, both benchmarked on dedicated cores. Companion to REPORT §11b (the single-file
-drop-in) and §11c (this comparison).
+drop-in, which either form can be) and §11c (this comparison).
 
 Scala 3 offers two reflection-free ways to replace Spark's `ScalaReflection.encoderFor[T: TypeTag]`:
 

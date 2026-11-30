@@ -97,7 +97,7 @@ class AgnosticDerivationSpec extends FunSuite:
 
   // The single macro plugs into Spark's unchanged pipeline: ExpressionEncoder builds from it and the
   // reflection-free schema is Spark-correct (nullability: name nullable, primitives not).
-  test("ExpressionEncoder builds from the single-macro AgnosticEncoder; schema is Spark-correct"):
+  test("ExpressionEncoder builds from the Mirror drop-in AgnosticEncoder; schema is Spark-correct"):
     val enc = ExpressionEncoder(deriveAgnosticEncoder[Person])
     assertEquals(
       enc.schema.fields.map(f => s"${f.name}:${f.dataType.typeName}:${f.nullable}").mkString(","),

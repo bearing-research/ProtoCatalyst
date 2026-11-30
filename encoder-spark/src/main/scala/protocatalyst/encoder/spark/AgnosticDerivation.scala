@@ -11,7 +11,8 @@ import org.apache.spark.sql.types.{Decimal, DecimalType, Geography, Geometry, Me
 import org.apache.spark.unsafe.types.{CalendarInterval, VariantVal}
 
 /** Single-pass compile-time derivation of Spark's `AgnosticEncoder[T]`, directly from a Scala 3
-  * `Mirror` — the form proposed for upstream Spark in REPORT §11b ("one layer, not two").
+  * `Mirror`: one of the two drop-in implementations for upstream Spark (REPORT §11b, "one layer,
+  * not two"). `QuotedAgnosticDerivation` is the other; DERIVATION_COMPARISON.md compares them.
   *
   * In this repo the production path is `AgnosticEncoderBridge.toAgnostic(ProtoEncoder.derived[T])`:
   * a `Mirror` walk that builds the engine-independent `ProtoEncoder`/`ProtoType` IR, then a runtime
@@ -23,8 +24,8 @@ import org.apache.spark.unsafe.types.{CalendarInterval, VariantVal}
   * Inside Spark there is no second backend and no second IR — `AgnosticEncoder` already *is*
   * Spark's reflection-free encoder description. So the upstream `deriveAgnosticEncoder[T]` is a
   * *single* macro that emits `AgnosticEncoder` nodes directly, never discarding the information the
-  * bridge has to recover. This object is exactly that single pass — the artifact a
-  * `spark-sql-encoder-3` module would ship in place of `ScalaReflection.encoderFor`.
+  * bridge has to recover. This object is that single pass, written with
+  * `Mirror`s and implicit resolution.
   *
   * It produces structurally identical `AgnosticEncoder`s to Spark's reflective `encoderFor`;
   * `AgnosticDerivationSpec` and `MirrorDerivationAuditSpec` assert that against the Spark-generated
@@ -36,7 +37,7 @@ import org.apache.spark.unsafe.types.{CalendarInterval, VariantVal}
   * values, value-class fields, the inner-class outer pointer, and a named error for a recursive
   * type are out of reach without a type walk.
   *
-  * To upstream: this is the file you take. Change only its `package` line to
+  * To upstream this form: take this one file. Change only its `package` line to
   * `org.apache.spark.sql.catalyst.encoders` and follow `docs/scala3-encoder/UPSTREAMING.md`. There
   * are no `protocatalyst.*` dependencies; a build guard (the `dropInGuard` module) compiles this
   * file under that exact package, on a Spark-only classpath, on every build to keep that true.
@@ -44,8 +45,8 @@ import org.apache.spark.unsafe.types.{CalendarInterval, VariantVal}
 object AgnosticDerivation:
 
   /** Derive `AgnosticEncoder[T]` for a product (case class / tuple) or sum (Scala 3 enum) from its
-    * `Mirror` — no `TypeTag`, no reflection. Leaf types resolve through the `given`s below; this is
-    * the entry the upstream `ExpressionEncoder.apply[T]()` would call (`encoderFor`'s replacement).
+    * `Mirror` — no `TypeTag`, no reflection. Leaf types resolve through the `given`s below. With this form
+    * upstream, this is the entry `ExpressionEncoder.apply[T]()` would call in place of `encoderFor`.
     */
   inline def deriveAgnosticEncoder[T](using m: Mirror.Of[T]): AgnosticEncoder[T] =
     inline m match

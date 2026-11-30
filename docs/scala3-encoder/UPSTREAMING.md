@@ -9,7 +9,7 @@ The upstream picture changed materially on **2026-08-23**: the de-reflection thi
 to ask for landed on master that day, independently, so most of what used to be the ask is done.
 
 **Bottom line:** we target master; nothing needs backporting; what is unique to this proposal is the
-derivation itself (§3). One small issue is still worth filing on its own, plus an optional
+derivation itself (§3), in either of its two implementations. One small issue is still worth filing on its own, plus an optional
 edge-case follow-up (§4). Read §1 before filing anything.
 
 ---
@@ -71,7 +71,7 @@ scarce resource is reviewer attention on the derivation proposal, not access to 
 What follows from targeting master:
 
 - **The de-reflection is off the ask entirely.** [REPORT §11](REPORT.md) is rescoped: what remains is
-  the derivation (one file, plus its call site in `ExpressionEncoder.apply[T]()`) and the `TypeTag`
+  the derivation (one file, either form, plus its call site in `ExpressionEncoder.apply[T]()`) and the `TypeTag`
   bounds that Scala 3 forces regardless. The walls that used to precede both are gone.
 - **`spark-reflection-patch` shrank to one change.** While the build was on 4.1.2 it carried both
   fixes so this repo could drive that release from Scala 3. On 4.3.0 both are stock, and the module
@@ -82,8 +82,9 @@ What follows from targeting master:
   SPARK-58169 + SPARK-57548 re-applied locally to that nightly's own sources
   (`tools/master-probe/apply-upstream-fixes.sh`). With those, `deriveAgnosticEncoder` derives, stock `SparkSession.builder()` returns a Classic session, and a typed
   `filter`/`map`/`collect` pipeline round-trips. **There is no third wall on this path**, and
-  `AgnosticDerivation.scala` compiled *unchanged* against 5.0.0, so the drop-in still applies to
-  master's encoder API. Probe and reproduction: [`tools/master-probe/`](../../tools/master-probe/).
+  `AgnosticDerivation.scala` (the `Mirror` form, then the only one) compiled *unchanged* against
+  5.0.0, so the drop-in still applies to master's encoder API. The 2026-11-28 re-run below covers both
+  forms. Probe and reproduction: [`tools/master-probe/`](../../tools/master-probe/).
   Caveats at the time: a small workload, and fixes applied to the nightly's sources rather than built
   from master.
 - **Re-run unqualified (2026-11-28):** the stock nightly `5.0.0-20261127.012411-103` carries both
@@ -119,18 +120,28 @@ conventions for a Scala-3 build are Spark's to decide; everything else is concre
 
 ### What you take — and what you don't
 
-- **Take: one file** —
-  [`encoder-spark/…/AgnosticDerivation.scala`](../../encoder-spark/src/main/scala/protocatalyst/encoder/spark/AgnosticDerivation.scala).
-  Its entire dependency surface is Spark's own encoder model (`AgnosticEncoder`, `AgnosticEncoders.*`,
-  `Codec`, `DecimalType`, `Metadata`) plus the Scala standard library
-  (`scala.compiletime`/`deriving.Mirror`/`reflect.ClassTag`). **Zero `protocatalyst` types.**
+- **Take: one file**, one of the two implementations of the same derivation:
+
+  | | `scala.quoted` | `Mirror`/`inline` |
+  |---|---|---|
+  | File | [`QuotedAgnosticDerivation.scala`](../../encoder-spark/src/main/scala/protocatalyst/encoder/spark/QuotedAgnosticDerivation.scala) | [`AgnosticDerivation.scala`](../../encoder-spark/src/main/scala/protocatalyst/encoder/spark/AgnosticDerivation.scala) |
+  | Code lines | ~285 | ~200 |
+  | Imports beyond Spark's encoder model | `scala.quoted`, `reflect.{ClassTag, NameTransformer}`, `javax.lang.model.SourceVersion` (as Spark uses) | `scala.compiletime`, `deriving.Mirror`, `reflect.ClassTag` |
+  | Entry point | `inline def deriveAgnosticEncoder[T]: AgnosticEncoder[T]` | `inline def deriveAgnosticEncoder[T](using Mirror.Of[T]): AgnosticEncoder[T]`, plus `import AgnosticDerivation.given` |
+
+  Both emit the same `AgnosticEncoder` wherever both derive; the quoted form also covers shapes the
+  `Mirror` model cannot (UDTs, `scala.Enumeration`, value-class fields) and raises Spark's own errors
+  at compile time. [DERIVATION_COMPARISON.md](DERIVATION_COMPARISON.md) §4 recommends the quoted form;
+  which one to propose is still open. The steps below are the same for either. Dependency surface:
+  Spark's own encoder model (`AgnosticEncoder`, `AgnosticEncoders.*`, `Codec`, Spark types) plus the
+  Scala/JDK standard library. **Zero `protocatalyst` types.**
 - **Do *not* take:** `ProtoEncoder`/`ProtoType`, `AgnosticEncoderBridge`, `SparkTypeMapping` (the repo's
   engine-independent IR + its bridge — they exist only because the IR also targets non-Spark backends),
   nor the per-row serializers (`UnsafeRowSerializer`, the `arrow/*` ser/deser — separate work, REPORT §10).
 
 ### Step 1 — drop the file into `sql-api`
 
-Place `AgnosticDerivation.scala` in the **`sql-api`** module (where `AgnosticEncoder` already lives),
+Place the chosen file in the **`sql-api`** module (where `AgnosticEncoder` already lives),
 package **`org.apache.spark.sql.catalyst.encoders`**, as a **Scala-3-only** source. The *only* edit to
 the file is its package line:
 
@@ -139,19 +150,14 @@ the file is its package line:
 + package org.apache.spark.sql.catalyst.encoders
 ```
 
-That this file compiles as a member of `org.apache.spark.sql.catalyst.encoders` is checked on every
+That each file compiles as a member of `org.apache.spark.sql.catalyst.encoders` is checked on every
 build of this repo (the `dropInGuard` module in `build.sbt` does exactly this rename and compiles the
 result against the real `spark-catalyst` jar, on a classpath with nothing but Spark and the Scala/JDK
 standard library, so any `protocatalyst.*` reference fails the build). The same rename compiles
-against Spark master (`5.0.0-20261127.012411-103`, `-Werror`), and on master the file matches the
+against Spark master (`5.0.0-20261127.012411-103`, `-Werror`), and on master both files match the
 whole parity corpus byte for byte (`tools/master-probe/`). The `LocalTime` leaf is
 `DEFAULT_LOCAL_TIME_ENCODER`, which exists on 4.3.0 and on master (4.1.x had a `LocalTimeEncoder`
-object instead). The same applies to `QuotedAgnosticDerivation.scala`, the alternative candidate (REPORT §11c). The Mirror form's entry
-point:
-
-```scala
-inline def deriveAgnosticEncoder[T](using m: Mirror.Of[T]): AgnosticEncoder[T]
-```
+object instead).
 
 ### Step 2 — call it from `ExpressionEncoder.apply[T]()` (`catalyst`)
 
@@ -160,11 +166,18 @@ On the Scala 3 build, call the derivation instead — through the existing no-`T
 `ExpressionEncoder.apply(enc: AgnosticEncoder[T])`, which is the seam:
 
 ```scala
-// Scala 3 build:
+// Scala 3 build, scala.quoted form:
+import org.apache.spark.sql.catalyst.encoders.QuotedAgnosticDerivation.deriveAgnosticEncoder
+
+inline def apply[T](): ExpressionEncoder[T] =      // inline: T must be concrete at the call site
+  ExpressionEncoder(deriveAgnosticEncoder[T])     // was: ExpressionEncoder(ScalaReflection.encoderFor[T])
+
+// Scala 3 build, Mirror form: the same, plus the given leaves and a Mirror bound:
 import org.apache.spark.sql.catalyst.encoders.AgnosticDerivation.{deriveAgnosticEncoder, given}
 
-inline def apply[T](using Mirror.Of[T]): ExpressionEncoder[T] =   // inline: T must be concrete at the call site
-  ExpressionEncoder(deriveAgnosticEncoder[T])     // was: ExpressionEncoder(ScalaReflection.encoderFor[T])
+inline def apply[T](using Mirror.Of[T]): ExpressionEncoder[T] =
+  ExpressionEncoder(deriveAgnosticEncoder[T])
+
 // Scala 2.13 build: unchanged (ScalaReflection.encoderFor).
 ```
 
@@ -231,7 +244,8 @@ grep -rn "TypeTag" sql/api sql/catalyst sql/core | grep -i "encoder\|product\|En
 
 They are roughly: `Encoders.*`, `SparkSession.implicits`/`SQLImplicits`, `ExpressionEncoder.apply`, and
 the `Dataset`/`functions`/`Aggregator`/`KeyValueGroupedDataset` methods that thread one. Replace
-`[T: TypeTag]` with the derived form — either per-version source directories, or by moving the bound to
+`[T: TypeTag]` with the derived form (no bound for the quoted form; `Mirror.Of[T]` for the `Mirror`
+form) — either per-version source directories, or by moving the bound to
 `[T: Encoder]` uniformly so the call sites stay single-source (the version-specific code then lives only
 in how the `Encoder` is materialized). See [REPORT §11](REPORT.md) for that design lever. The end-user
 `Dataset` usage surface (`spark.createDataset`, `ds.map`, `as[T]`) is unchanged.
@@ -245,10 +259,12 @@ build/sbt "catalyst/testOnly *Encoder*"   # Spark's existing encoder suite
 # … plus the typed-Dataset suite — the definitive proof Step 3's wall was the last derivation obstacle.
 ```
 
-These are Spark's *own* tests; passing them is the bar. (In this repo the same property is checked by
-`AgnosticDerivationSpec` — the derived encoder is structurally identical to goldens generated from
-Spark's reflective `ScalaReflection.encoderFor` — and `ExecutionWallSpec`, which round-trips real values
-through Spark's unmodified ser/deser codegen driving `deriveAgnosticEncoder[T]` **directly** — i.e.
+These are Spark's *own* tests; passing them is the bar. (In this repo the same property is checked, for
+each form, by `AgnosticDerivationSpec` / `QuotedAgnosticDerivationSpec` — the derived encoder is
+structurally identical to goldens generated from Spark's reflective `ScalaReflection.encoderFor` —
+`RowBytesParitySpec` (same `UnsafeRow` bytes), and round-trip tests (`ExecutionWallSpec` for the
+`Mirror` form, `QuotedAgnosticDerivationSpec` for the quoted one) through Spark's unmodified ser/deser
+codegen driving `deriveAgnosticEncoder[T]` **directly** — i.e.
 exactly how `Dataset[T]` uses an encoder: `ExpressionEncoder(enc).resolveAndBind().createSerializer()`
 / `createDeserializer()`.)
 
@@ -256,7 +272,7 @@ exactly how `Dataset[T]` uses an encoder: `ExpressionEncoder(enc).resolveAndBind
 
 | Change | Spark module | Size |
 |---|---|---|
-| Add `AgnosticDerivation.scala` (rename package only) | `sql-api` | one file (~200 code lines) |
+| Add `QuotedAgnosticDerivation.scala` or `AgnosticDerivation.scala` (rename package only) | `sql-api` | one file (~285 or ~200 code lines) |
 | Wire `ExpressionEncoder.apply[T]()` → `deriveAgnosticEncoder[T]` (Scala 3) | `catalyst` | a few lines |
 | ~~De-reflect `ScalaReflection` (#25896)~~ — **upstream: [SPARK-57548]** | `sql-api` | 2 lines, already landed on master |
 | Drop the `~16` `TypeTag` bounds (forced by Scala 3) | `sql-api` / `catalyst` / `sql-core` | enumerable |
@@ -264,7 +280,7 @@ exactly how `Dataset[T]` uses an encoder: `ExpressionEncoder(enc).resolveAndBind
 | ~~*(follow-up)* de-reflect `SparkSession.lookupCompanion`~~ — **upstream: [SPARK-58169]** | `sql-api` | already landed on master |
 
 With the de-reflection now upstream, **what is unique to this proposal is the derivation itself** —
-one file in `sql-api` plus its call site in `catalyst`. The `TypeTag` spread is the part Scala 3
+one file in `sql-api` (either form) plus its call site in `catalyst`. The `TypeTag` spread is the part Scala 3
 forces regardless, and the walls that used to sit in front of both are gone on master.
 
 ---
@@ -344,7 +360,7 @@ primary path, with the same assignment-compatible/boxing matching) — removing 
 use. `FindConstructorFallbackSpec` drives the fallback directly from a Scala 3 process and confirms it
 resolves a companion `apply` (and that a matching constructor still wins over it); without the patch
 that spec hits scala/scala3#25896. It stays independent of the headline pieces — it isn't the #25896
-wall, and `AgnosticDerivation` never calls it — so it can land on its own.
+wall, and neither derivation calls it — so it can land on its own.
 
 ---
 
