@@ -186,7 +186,7 @@ Queries, data, Spark configuration and execution path are identical.
 
 ## Methodology source
 
-docs/scala3-encoder/BENCHMARKS.md
+docs/scala3-encoder/RUNNING.md
 EOF
 
 echo ""

@@ -1,5 +1,9 @@
 # Understanding Encoders: A Beginner's Guide
 
+> **Archived.** This early beginner's guide is kept for its explanations of encoders, `Mirror` and
+> `inline`. Its performance figures (§8) predate the current benchmark suite and are not cited. For
+> current results see [`../REPORT.md`](../REPORT.md) §9; for the design, [`../DESIGN.md`](../DESIGN.md).
+
 This guide explains what encoders are, why they matter, and how ProtoCatalyst implements them using Scala 3. No prior knowledge of Spark or serialization is assumed.
 
 ## Table of Contents
@@ -608,7 +612,7 @@ Terms used in this document:
 
 ## Further Reading
 
-- [Replacing Spark's Reflective Encoder Derivation](REPORT.md) - the migration writeup (see §11–§11b)
-- [ADR-001: No Runtime Codegen](../decisions/ADR-001-no-runtime-codegen.md) - Design decision rationale
+- [Replacing Spark's Reflective Encoder Derivation](../REPORT.md) - the migration writeup (see §11–§11b)
+- [ADR-001: No Runtime Codegen](../../decisions/ADR-001-no-runtime-codegen.md) - Design decision rationale
 - [Scala 3 Derivation](https://docs.scala-lang.org/scala3/reference/contextual/derivation.html) - Official docs on `derives`
 - [Tungsten Memory Format](https://databricks.com/blog/2015/04/28/project-tungsten-bringing-spark-closer-to-bare-metal.html) - Why row format matters

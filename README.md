@@ -86,7 +86,7 @@ through Spark's unmodified serializer/deserializer codegen using `deriveAgnostic
 createDeserializer()`, the path `Dataset[T]` itself drives.
 
 Integrating that file is three changes, in increasing size — a precise step-by-step (which file goes in
-which module, which lines change) is in **[MIGRATION.md](docs/scala3-encoder/MIGRATION.md)**; the
+which module, which lines change) is in **[UPSTREAMING.md](docs/scala3-encoder/UPSTREAMING.md) §3**; the
 argument is [REPORT §11](docs/scala3-encoder/REPORT.md):
 
 1. **Call it from `ExpressionEncoder.apply[T]()` on the Scala 3 build** — `deriveAgnosticEncoder[T]`
@@ -102,7 +102,7 @@ argument is [REPORT §11](docs/scala3-encoder/REPORT.md):
    this repo builds on; 4.1.x and 4.2.x still carry the walls. **This step is done** and the ask is
    items 1 and 3. (`findConstructor`'s rarely-hit companion-`apply` fallback is still reflective
    upstream; de-reflected here and proven by `FindConstructorFallbackSpec` — an edge-case follow-up
-   someone may still file. See [UPSTREAM_SESSION_BUILDER.md](docs/scala3-encoder/UPSTREAM_SESSION_BUILDER.md).)
+   someone may still file. See [UPSTREAMING.md](docs/scala3-encoder/UPSTREAMING.md) §4.)
 3. **Change the ~16 `TypeTag` context bounds** in the public encoder-producing signatures (`Encoders`,
    `SparkSession.implicits`, `ExpressionEncoder.apply`, and the `Dataset`/`functions`/`Aggregator`
    methods that thread one), spanning `sql-api`/`catalyst`/`sql-core`.
@@ -179,7 +179,7 @@ The encoder/reflection thesis lives in `encoder`, `encoder-spark`, `spark-reflec
 > Two Scala versions on purpose: the baseline `encoderFor[T: TypeTag]` exists only on 2.13, the
 > replacement only on 3; both live in one build via `CrossVersion.for3Use2_13` and the no-`TypeTag`
 > `ExpressionEncoder.apply(enc: AgnosticEncoder)` seam. See
-> [INFRASTRUCTURE.md](docs/scala3-encoder/INFRASTRUCTURE.md).
+> [RUNNING.md](docs/scala3-encoder/RUNNING.md) §1.
 
 ---
 
@@ -201,10 +201,11 @@ Full index: **[docs/README.md](docs/README.md)**.
 **Encoder / reflection replacement (the thesis):**
 - **[REPORT.md](docs/scala3-encoder/REPORT.md)** — the write-up: the blocker (§1–§3, incl. the #25896
   crash), the replacement (§5–§7), faithfulness + cost results (§8–§10), and migration (§11). *Start here.*
-- [REFLECTION_REPLACEMENT.md](docs/scala3-encoder/REFLECTION_REPLACEMENT.md) — bridge design + the 2-line wall patch (§2.1.1)
-- [INFRASTRUCTURE.md](docs/scala3-encoder/INFRASTRUCTURE.md) — cross-version build topology + how to run everything
-- [ENCODER_DEEP_DIVE.md](docs/scala3-encoder/ENCODER_DEEP_DIVE.md) — a beginner-friendly encoder guide
-- [BENCHMARKS.md](docs/scala3-encoder/BENCHMARKS.md) — suite, methodology, cross-arch runs
+- [UPSTREAMING.md](docs/scala3-encoder/UPSTREAMING.md) — upstream state, position, the step-by-step checklist
+- [DESIGN.md](docs/scala3-encoder/DESIGN.md) — bridge design, type map, beyond-Spark superset, the 2-line wall patch (§2.1.1)
+- [DERIVATION_COMPARISON.md](docs/scala3-encoder/DERIVATION_COMPARISON.md) — `Mirror` vs `scala.quoted`, with the recommendation
+- [RUNNING.md](docs/scala3-encoder/RUNNING.md) — cross-version build topology, how to run everything, methodology
+- [ENCODER_DEEP_DIVE.md](docs/scala3-encoder/archive/ENCODER_DEEP_DIVE.md) — a beginner-friendly encoder guide (archived)
 
 **Query compiler & Truffle backend (secondary):** see [docs/compiler/](docs/compiler/) —
 notably [DESIGN.md](docs/compiler/DESIGN.md) and [TRUFFLE_BACKEND.md](docs/compiler/TRUFFLE_BACKEND.md).

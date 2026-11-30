@@ -37,7 +37,7 @@ import org.apache.spark.unsafe.types.{CalendarInterval, VariantVal}
   * type are out of reach without a type walk.
   *
   * To upstream: this is the file you take. Change only its `package` line to
-  * `org.apache.spark.sql.catalyst.encoders` and follow `docs/scala3-encoder/MIGRATION.md`. There
+  * `org.apache.spark.sql.catalyst.encoders` and follow `docs/scala3-encoder/UPSTREAMING.md`. There
   * are no `protocatalyst.*` dependencies; a build guard (the `dropInGuard` module) compiles this
   * file under that exact package, on a Spark-only classpath, on every build to keep that true.
   */

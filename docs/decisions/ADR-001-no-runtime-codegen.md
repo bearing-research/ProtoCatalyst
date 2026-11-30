@@ -45,7 +45,7 @@ Instead, we will:
 
 ### 1. Already Faster Than Spark
 
-Benchmark results (from ENCODER_DEEP_DIVE.md):
+Benchmark results (from the archived ENCODER_DEEP_DIVE.md):
 
 | Operation | Proto (μs) | Spark (μs) | Speedup |
 |-----------|-----------|-----------|---------|
@@ -125,6 +125,6 @@ If performance becomes critical, we can:
 
 ## References
 
-- [ENCODER_DEEP_DIVE.md](../scala3-encoder/ENCODER_DEEP_DIVE.md) - Performance benchmarks
+- [ENCODER_DEEP_DIVE.md](../scala3-encoder/archive/ENCODER_DEEP_DIVE.md) - Performance benchmarks
 - [Spark ExpressionEncoder](https://github.com/apache/spark/blob/master/sql/catalyst/src/main/scala/org/apache/spark/sql/catalyst/encoders/ExpressionEncoder.scala)
 - [Janino](https://janino-compiler.github.io/janino/)

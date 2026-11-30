@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The derivation benchmark sequence behind DERIVATION_COMPARISON.md §3 (REPORT §11c): run on a clean
-# Linux box with dedicated cores (the cited run: RunPod cpu5c, 16 vCPU = 8 pinned EPYC 9575F cores,
-# image eclipse-temurin:21-jdk-jammy + sbt 1.12.1, coursier, python3, git).
+# Linux box with dedicated cores (RunPod cpu5c, 16 vCPU, image eclipse-temurin:21-jdk-jammy + sbt 1.12.1,
+# coursier, python3, git). cpu5c does not pin the CPU model: the cited run got an EPYC 4564P, earlier
+# runs an EPYC 9575F. machine.txt records which; compare multi-threaded figures only within one CPU.
 #
 #   scripts/derivation-bench-pod.sh [repo_dir] [out_dir]      (defaults: /root/pc /root/out)
 #

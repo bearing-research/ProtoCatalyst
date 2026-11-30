@@ -19,20 +19,19 @@ init under Scala 3.8+, which includes the 3.9 LTS).
   no backports**. The 2-line `ScalaReflection` down-payment landed upstream independently on 2026-08-23
   (SPARK-57548), as did the `SparkSession.builder()` fix (SPARK-58169); both ship in **Spark 4.3.0**
   (2026-10-27), the first release with them. So the ask is now the derivation itself:
-  `AgnosticDerivation.scala` is the drop-in file. See
-  `docs/scala3-encoder/UPSTREAM_SESSION_BUILDER.md`.
+  `AgnosticDerivation.scala` is the drop-in file. See `docs/scala3-encoder/UPSTREAMING.md`.
 - **Scala target: the 3.9 LTS** (decided 2026-11-29). That is the Scala 3 a Scala-3 Spark should
   ship on, and the build runs on it (3.9.0). It has the new 3.8+ standard library, so
   scala/scala3#25896 applies there. The open SPARK-58200 profile pins 3.3.8, the previous LTS, which
-  still uses the 2.13 standard library. REPORT §11 and MIGRATION's prerequisite carry this.
+  still uses the 2.13 standard library. REPORT §11 and UPSTREAMING §2 carry this.
 
 Key docs (docs are split into `docs/scala3-encoder/`, `docs/compiler/`, `docs/decisions/`):
 - `docs/scala3-encoder/REPORT.md` — the writeup (blocker → replacement → results → migration). The artifact.
-- `docs/scala3-encoder/MIGRATION.md` — the operational upstreaming checklist: which file, which Spark module, which lines.
-- `docs/scala3-encoder/REFLECTION_REPLACEMENT.md` — bridge design, decisions, milestones; §2.1.1 = the wall patch.
-- `docs/scala3-encoder/INFRASTRUCTURE.md` — cross-version build mechanics + **how to run every benchmark/test**.
-- `docs/scala3-encoder/SCALA3_SUPERSET.md` — behaviors beyond Spark's encoder model.
-- `docs/scala3-encoder/BENCHMARKS.md` — benchmark suite + methodology + EC2/cross-arch runs.
+- `docs/scala3-encoder/UPSTREAMING.md` — upstream state, the position (master, no backports, 3.9 LTS), the step-by-step checklist (§3), the issues still worth filing (§4).
+- `docs/scala3-encoder/DESIGN.md` — design reference: decisions, bridge, oracle harness, type map vs `AgnosticEncoder` (§7), beyond-Spark superset (§8), milestones; §2.1.1 = the wall patch.
+- `docs/scala3-encoder/DERIVATION_COMPARISON.md` — `Mirror` vs `scala.quoted`: audit, benchmarks, recommendation.
+- `docs/scala3-encoder/RUNNING.md` — cross-version build mechanics + **how to run every test and benchmark** (incl. the pod run) + methodology rules.
+- Benchmark figures live only in REPORT §9–§10b and DERIVATION_COMPARISON §3; other docs link there.
 
 ## Build & toolchain
 
@@ -117,7 +116,7 @@ sbt encoderSpark/test                                   # derivation parity + ex
 
 sbt 'encoderSpark/testOnly *AgnosticDerivationSpec'     # the drop-in vs Spark's reflective goldens
 sbt 'encoderSpark/testOnly *AgnosticEncoderBridgeSpec'  # the two-layer bridge vs the same goldens
-sbt 'encoderSpark/testOnly *ExecutionWallSpec'          # end-to-end round-trips (uses the patch)
+sbt 'encoderSpark/testOnly *ExecutionWallSpec'          # end-to-end round-trips (stock 4.3.0)
 sbt 'encoderSpark/testOnly *RowBytesParitySpec'         # UnsafeRow bytes == Spark's, per corpus type
 sbt 'encoderSpark/testOnly *QuotedAgnosticDerivationSpec *MirrorDerivationAuditSpec'  # §11c audit
 sbt 'encoderSpark/testOnly *FindConstructorFallbackSpec' # the de-reflected companion-apply fallback

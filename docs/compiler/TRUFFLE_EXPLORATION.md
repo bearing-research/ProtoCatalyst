@@ -275,7 +275,7 @@ expensive payoff) runs only if the perf number survives.
 ### Phase 2 — Measure under JIT (the go/no-go gate)
 - Benchmark on GraalVM **JIT first** (no native-image yet): `Truffle-row` vs `Truffle-batch` vs the
   Scala columnar interpreter vs (stretch) Spark WSCG on equivalent data, JMH, same methodology as
-  [`../scala3-encoder/BENCHMARKS.md`](../scala3-encoder/BENCHMARKS.md).
+  [`../scala3-encoder/RUNNING.md`](../scala3-encoder/RUNNING.md).
 - **Gate:** if `Truffle-batch` cannot get within **~1.5×** of the Scala interpreter under JIT, the
   regression story dominates → **stop and write up the negative result** (still the first such data
   point for a vectorized engine). If it clears the bar → continue.

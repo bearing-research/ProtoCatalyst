@@ -37,10 +37,11 @@ is reused unchanged. The properties of the replacement, with section references:
 
 The claims are backed by code in this repository and checked against stock Spark, used as the
 correctness oracle and benchmark baseline. Companion documents:
-[`REFLECTION_REPLACEMENT.md`](REFLECTION_REPLACEMENT.md) (bridge design and parity surface),
-[`SCALA3_SUPERSET.md`](SCALA3_SUPERSET.md) (Scala-3-specific behavior), and
-[`INFRASTRUCTURE.md`](INFRASTRUCTURE.md) (cross-version build topology, how to run everything, and the
-measurement-validity rationale behind §9).
+[`DESIGN.md`](DESIGN.md) (bridge design, parity surface and Scala-3-specific behavior),
+[`DERIVATION_COMPARISON.md`](DERIVATION_COMPARISON.md) (the two compile-time designs),
+[`UPSTREAMING.md`](UPSTREAMING.md) (upstream state and the step-by-step checklist), and
+[`RUNNING.md`](RUNNING.md) (cross-version build topology, how to run everything, and the
+methodology rules behind §9).
 
 **Spark version and machine.** The build and every correctness check run on **Spark 4.3.0**, the
 latest release, and on master (§11c), with **Scala 3.9.0** (the 3.9 LTS, §11). Every benchmark
@@ -155,7 +156,7 @@ worst-case hazard (def macros) does not exist in Spark at all.
 > part of this proposal's ask**; §11 is scoped accordingly. One reflective path is still in 4.3.0:
 > `findConstructor`'s companion-`apply` fallback (§11b), which `spark-reflection-patch` now carries
 > alone. Details and
-> the one issue still open upstream: [UPSTREAM_SESSION_BUILDER.md](UPSTREAM_SESSION_BUILDER.md).
+> the one issue still open upstream: [UPSTREAMING.md](UPSTREAMING.md) §1 and §4.
 
 One might try to call Spark's `ExpressionEncoder` from a Scala 3 process directly, bypassing the
 derivation. This does not work: stock Spark's codegen path touches `ScalaReflection`, and the
@@ -193,7 +194,7 @@ finds references to `ScalaReflection` in only **3 files via 5 members** — `enc
 `Schema`, `encodeFieldNameToIdentifier` (a name-mangling utility, replaceable by
 `scala.reflect.NameTransformer.encode`), and `findConstructor` (Java reflection with a small
 scala-reflect fallback). Removing the eager `val universe` de-poisons the trivial utilities; the
-substantive work is `encoderFor`/`schemaFor`. (Detail: `REFLECTION_REPLACEMENT.md` §2.1.)
+substantive work is `encoderFor`/`schemaFor`. (Detail: `DESIGN.md` §2.1.)
 
 **The wall is removable — demonstrated.** Two lines of `ScalaReflection` cause the crash above, and
 patching exactly those two removes it:
@@ -262,7 +263,7 @@ candidates. Two properties make it worse than §3:
 2. **It is not encoder-specific.** No `Dataset[T]`, no typed operation, no encoder is involved. Any
    Scala 3 program that calls `SparkSession.builder()` fails here first.
 
-The fix is the same shape as `findConstructor`'s companion lookup (§11b / MIGRATION Step 3): a Scala
+The fix is the same shape as `findConstructor`'s companion lookup (§11b; UPSTREAMING §3, Step 3): a Scala
 `object` instance is a static `MODULE$` field, so a plain JVM field read is equivalent to the mirror
 dance:
 
@@ -371,7 +372,7 @@ away. The single macro never discards it, so it needs none of that recovery (§1
 
 The dispatch order, leaf mapping, decimal/temporal defaults (`DecimalType(38,18)`, strict dates),
 and cycle handling all mirror `ScalaReflection.encoderFor` exactly; the full design is in
-`REFLECTION_REPLACEMENT.md`.
+`DESIGN.md`.
 
 ## §7. Scala 3 types outside Spark's encoder model
 
@@ -398,7 +399,7 @@ a Timestamp base would not). These aren't Scala-3-specific, but they show the de
 *extensible* where Spark's is closed. Like the `enum`, they have no Spark golden, so they're
 validated by self-consistent end-to-end round-trips (§3).
 
-The full catalog of Scala-3 behaviors and their implementations is in `SCALA3_SUPERSET.md`.
+The full catalog of Scala-3 behaviors and their implementations is in `DESIGN.md` §8.
 
 ---
 
@@ -439,7 +440,7 @@ The 21 corpus types match Spark's canonical structural dump:
 The disambiguations a reviewer reaches for first all hold: `BigInt` vs `BigDecimal` (same Decimal
 type, different node), `LocalDate` vs `java.sql.Date`, `Instant` vs `java.sql.Timestamp`,
 boxed vs unboxed, exact decimal precision/scale, and `Seq[CaseClass]`. (Full corpus and design:
-`REFLECTION_REPLACEMENT.md`.)
+`DESIGN.md`.)
 
 Structural identity is the broad oracle here, but it is not the only evidence. With the two-line
 `ScalaReflection` patch on the test classpath:
@@ -607,7 +608,7 @@ M1 with 4.1.2, Spark fell 538 → 402 and flattened from 4 threads, at 0.75×.)
 ## §9c. Measurement validity
 
 The two suites live in different modules and Scala versions (the baseline `encoderFor[T: TypeTag]`
-exists only on 2.13; the compile-time path only on Scala 3 — see `INFRASTRUCTURE.md`), so it is
+exists only on 2.13; the compile-time path only on Scala 3 — see `RUNNING.md`), so it is
 worth stating why the comparison is sound and what the harness does and does not contribute.
 
 - **The harness is excluded from the measurement.** Both suites are JMH `Throughput`, run with
@@ -831,7 +832,7 @@ here is the byte-parity evidence* — plus a startup benefit for short-lived and
 Pitched as a performance win, the first person to measure a long job finds nothing, and the parity
 work loses the credibility it earned.
 
-Reproduce: `./scripts/query-bench.sh 1 5 10` (see [BENCHMARKS.md](BENCHMARKS.md) §2). Raw CSV,
+Reproduce: `./scripts/query-bench.sh 1 5 10` (see [RUNNING.md](RUNNING.md) §3.7). Raw CSV,
 per-phase summary and a disclosure header land in `results/<timestamp>-query-sf<SF>/`. The run
 cited above was step 5 of `scripts/encoder-bench-pod.sh` and is committed as
 [`data/20261130-encoder-bench-runpod-cpu5c-scala390/query-sf1/`](data/20261130-encoder-bench-runpod-cpu5c-scala390/query-sf1/).
@@ -844,7 +845,7 @@ Its disclosure says `Git SHA: unknown` because the pod received a `git archive` 
 
 ## §11. Argument and proposal
 
-> **Operational checklist** (which file, which module, which lines): [MIGRATION.md](MIGRATION.md). This section is the *argument*; that doc is the *how*.
+> **Operational checklist** (which file, which module, which lines): [UPSTREAMING.md](UPSTREAMING.md) §3. This section is the *argument*; that doc is the *how*.
 
 The migration argument is narrower than "the encoder is faster." The central claim is about the
 *derivation*: it is the structural Scala-3 blocker (§1–§3) and a globally-locked bottleneck (§4), and
@@ -910,10 +911,10 @@ landed on its own ([SPARK-57548], master); ship the derivation (2) into the Scal
 already-changing signatures (3); and the
 per-user cross-version workarounds disappear one user at a time.
 
-## §11b. Concrete mapping and migration checklist
+## §11b. Concrete mapping: one file upstream
 
 **The artifact upstream takes is a single self-contained file** — `AgnosticDerivation.scala`
-(`encoder-spark`), ~210 lines, whose entire dependency surface is Spark's own `AgnosticEncoder` model
+(`encoder-spark`), ~200 code lines, whose entire dependency surface is Spark's own `AgnosticEncoder` model
 plus the Scala standard library (`scala.compiletime`/`deriving.Mirror`/`reflect.ClassTag`). It contains
 **no ProtoCatalyst types** — no `ProtoEncoder`, no `ProtoType`, no bridge. Rename its package and it is
 the reflection-free `encoderFor`. There is no IR to adopt.
@@ -951,30 +952,17 @@ This collapsed form is implemented and validated in-repo, not just argued: `Agno
 `AgnosticEncoder` directly — no `ProtoType`, no bridge. `AgnosticDerivationSpec` checks its output
 against the **same** Scala-2.13 goldens (`ScalaReflection.encoderFor`) that the two-layer bridge passes
 in §8, across the full corpus (primitives boxed/unboxed, decimals, temporal, `Option`, collections,
-`Map`, nested products, tuples, tuple-of-case-class) plus the Scala-3 enum and extension types — 20
-cases, all green. It also takes the one improvement the out-of-tree runtime bridge cannot: a
+`Map`, nested products, tuples, tuple-of-case-class) plus the Scala-3 enum and extension types. It
+matches 20 of the 22 structural goldens; the other two (`scala.Enumeration` and value-class fields)
+are rejected at compile time, a limit of the `Mirror` model (§11c). It also takes the one improvement the out-of-tree runtime bridge cannot: a
 data-carrying ADT (§7) is rejected at **compile time** (`scala.compiletime.error`), not at invocation.
 This is the artifact a `spark-sql-encoder-3` module would ship in place of `encoderFor`.
 
-Migration checklist (the end-to-end upstream validation in §13 is the last two boxes):
-
-- [ ] Implement `ExpressionEncoder.apply[T]()` on the Scala 3 build via `deriveAgnosticEncoder[T]` — a
-      single `Mirror` macro emitting `AgnosticEncoder` directly (no separate `ProtoType`/bridge layer
-      upstream, per above); keep the reflective body for 2.13.
-- [x] *(upstream — not ours)* De-reflect the `ScalaReflection` object: `val universe` → `lazy val`;
-      `encodeFieldNameToIdentifier` → `scala.reflect.NameTransformer.encode`. Landed as
-      **[SPARK-57548]** (master, 2026-08-23); likewise `SparkSession.lookupCompanion` as
-      **[SPARK-58169]**. First released in 4.3.0, which this repo builds on (4.1.x/4.2.x still
-      need the patch).
-- [x] *(separate follow-up, edge-case)* replace `findConstructor`'s companion-`apply` scala-reflect
-      fallback with Java reflection — done in the reference patch (`MethodUtils` + `MODULE$`), proven by
-      `FindConstructorFallbackSpec`; not reached by ordinary case classes, independent of the 2-line patch.
-      Still reflective in 4.3.0: without the patch that spec fails with scala/scala3#25896.
-- [ ] Swap the ~16 `TypeTag`-threading signatures (`Encoders`, `Dataset`, `SparkSession`,
-      `functions`, …) to derived-given signatures — forced anyway, since `TypeTag` is gone.
-- [ ] Run Spark's existing encoder test suite (`catalyst/testOnly *Encoder*`) against the Scala 3 build.
-- [ ] Run the typed-`Dataset` suite — the definitive proof that §3's wall is the last derivation-side
-      obstacle.
+The step-by-step checklist (which file goes in which Spark module, the call site in
+`ExpressionEncoder.apply[T]()`, the `TypeTag` bounds, and the validation against Spark's own suites)
+is in [UPSTREAMING.md](UPSTREAMING.md) §3. Of its five steps, the de-reflection of `ScalaReflection`
+is already upstream ([SPARK-57548], [SPARK-58169]), and `findConstructor`'s companion-`apply`
+fallback is an edge-case follow-up done in this repo's reference patch.
 
 A reflection-free path also moves failures earlier: a type `deriveAgnosticEncoder` cannot derive is
 a **compile error** rather than a runtime exception from `encoderFor`. That includes a type Spark's
@@ -1110,7 +1098,7 @@ in [`AOT_ROADMAP.md`](AOT_ROADMAP.md).
   9575F, 389× on the M1). The single-threaded ratios agree across these hosts to within a factor of
   two. The 8-thread ratios do not: they range from ~6,000× to ~74,000× with the CPU's memory
   bandwidth and lock-handoff cost (§9). A wider sweep would map that range rather than pin one
-  number. The sweep tooling is in place (`INFRASTRUCTURE.md`). The TPC-H per-row suites (§10) have
+  number. The sweep tooling is in place (`RUNNING.md` §3.10). The TPC-H per-row suites (§10) have
   not been re-run on 4.3.0.
 - **Tail of the type surface**: the faithful Scala subset is now complete through tuple-of-case-class
   (§8), and the bridge adds the beyond-Spark extensions UUID/OffsetDateTime/ZonedDateTime as

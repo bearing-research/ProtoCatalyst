@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Every benchmark the encoder docs cite, in one strictly sequential run on a quiet Linux box with
-# dedicated cores (RunPod cpu5c: 16 vCPU = 8 pinned EPYC 9575F cores; eclipse-temurin:21-jdk-jammy
-# + sbt 1.12.1, coursier, python3, git, gcc, make).
+# dedicated cores (RunPod cpu5c, 16 vCPU; eclipse-temurin:21-jdk-jammy + sbt 1.12.1, coursier, python3,
+# git, gcc, make). The pod type does not pin the CPU model (EPYC 4564P or 9575F so far); machine.txt
+# records it.
 #
 #   scripts/encoder-bench-pod.sh [repo_dir] [out_dir]      (defaults: /root/pc /root/out)
 #

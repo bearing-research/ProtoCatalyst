@@ -205,7 +205,7 @@ Examples on the leaf side: `PrimitiveBooleanEncoder`,
 `OptionEncoder`, `IterableEncoder`, `MapEncoder`, `UDTEncoder`,
 `TransformingEncoder`. Our compile-time encoder matches this
 catalog at the type level for the subset we target (§7); the full
-cross-reference lives in [`docs/scala3-encoder/ENCODER_PARITY.md`](../ENCODER_PARITY.md).
+cross-reference lives in [`docs/scala3-encoder/ENCODER_PARITY.md`](../DESIGN.md).
 
 ### The TypeTag-based derivation
 
@@ -920,7 +920,7 @@ at compile time with a clear message):
 | Out of scope by design | `Decimal`, `CalendarInterval`, `VariantVal`, `Geography`, `Geometry` (Spark-internal classes) | Belongs in a spark-coupling bridge module |
 
 The cross-reference against Spark 4.1's full `AgnosticEncoder`
-catalog is in [`docs/scala3-encoder/ENCODER_PARITY.md`](../ENCODER_PARITY.md).
+catalog is in [`docs/scala3-encoder/ENCODER_PARITY.md`](../DESIGN.md).
 
 ### Binary / wire compatibility
 
@@ -1135,7 +1135,7 @@ surface: flat case classes, the 7 unboxed + 7 boxed primitives,
 `Option`, `Seq`/`List`/`Vector`/`Set`/`Array`, `Map`, nested case
 classes, tuples, and collection/map/option *of* a case class. Every
 case is byte-identical to Spark's. (Design and the full corpus:
-[`docs/scala3-encoder/REFLECTION_REPLACEMENT.md`](../REFLECTION_REPLACEMENT.md).)
+[`docs/scala3-encoder/REFLECTION_REPLACEMENT.md`](../DESIGN.md).)
 
 ### Byte-level parity test against `ExpressionEncoder` (serializer)
 
@@ -1335,7 +1335,7 @@ A reported number is only "credible" by our methodology if:
    public git SHA.
 3. Raw JMH JSON + end-to-end wall-clock CSV are attached.
 4. The EC2 setup script (if cloud-side) is documented in
-   [`docs/scala3-encoder/BENCHMARKS.md`](../BENCHMARKS.md).
+   [`docs/scala3-encoder/BENCHMARKS.md`](../RUNNING.md).
 
 Each results directory in this repository (`results/<utc-ts>-sf<N>/`)
 satisfies items 1, 3, and 4. The git SHA is baked into the
@@ -1845,8 +1845,8 @@ sessions, and jobs touching many distinct case classes — rather
 than in a steady per-row inner loop. The full reflection-replacement
 design, the broader parity surface, and the Scala-3 features Spark
 cannot encode at all are documented in
-[`REFLECTION_REPLACEMENT.md`](../REFLECTION_REPLACEMENT.md) and
-[`SCALA3_SUPERSET.md`](../SCALA3_SUPERSET.md).
+[`REFLECTION_REPLACEMENT.md`](../DESIGN.md) and
+[`SCALA3_SUPERSET.md`](../DESIGN.md).
 
 ### Strictly more capable: Scala 3 types Spark cannot encode
 
@@ -1868,7 +1868,7 @@ honest behavior for each:
 Validated by self-consistency (there can be no Spark golden for a type
 Spark cannot encode). The full catalog of these behaviors and their
 implementations is in
-[`docs/scala3-encoder/SCALA3_SUPERSET.md`](../SCALA3_SUPERSET.md).
+[`docs/scala3-encoder/SCALA3_SUPERSET.md`](../DESIGN.md).
 
 ### Where Spark still wins — honest accounting
 
@@ -2395,7 +2395,7 @@ two JMH JSONs + queries.csv.
 
 ### Cloud (single EC2 instance, ~50 min + ~$1)
 
-Full setup in [`docs/scala3-encoder/BENCHMARKS.md`](../BENCHMARKS.md). Summary:
+Full setup in [`docs/scala3-encoder/BENCHMARKS.md`](../RUNNING.md). Summary:
 
 ```sh
 # Launch m6i.8xlarge with Ubuntu 24.04 LTS
@@ -2412,7 +2412,7 @@ Apple Silicon numbers in §11/§12.
 
 The full cross-reference of every Spark 4.1 `AgnosticEncoder`
 variant against our coverage status lives in
-[`docs/scala3-encoder/ENCODER_PARITY.md`](../ENCODER_PARITY.md). Summary of what's
+[`docs/scala3-encoder/ENCODER_PARITY.md`](../DESIGN.md). Summary of what's
 covered in §7:
 
 - **Match** (covered by our macro): all primitive leaf encoders,

@@ -32,7 +32,7 @@
 //
 // Compiled on Scala 2.13 and placed ahead of Spark's jars on encoder-spark's test
 // classpath, it shadows Spark's copy (FindConstructorFallbackSpec). See
-// docs/scala3-encoder/REFLECTION_REPLACEMENT.md and docs/scala3-encoder/REPORT.md §3.
+// docs/scala3-encoder/DESIGN.md and docs/scala3-encoder/REPORT.md §3.
 // =============================================================================
 
 package org.apache.spark.sql.catalyst

@@ -14,22 +14,22 @@ Architecture decision records ([`decisions/`](decisions/)) are cross-cutting and
 
 ## Scala 3 / compile-time encoder (the reflection-replacement thesis)
 
-Start with the report; the rest are companions.
+Six documents. Start with the report; benchmark figures live only in REPORT §9–§10b and
+DERIVATION_COMPARISON §3, and the other documents link there.
 
 | Doc | What it is |
 |---|---|
-| **[scala3-encoder/REPORT.md](scala3-encoder/REPORT.md)** | The writeup: blocker → replacement → results → migration. **The artifact.** |
-| [scala3-encoder/DERIVATION_COMPARISON.md](scala3-encoder/DERIVATION_COMPARISON.md) | The two compile-time designs (`Mirror`/`inline` vs `scala.quoted`): audit of the Mirror drop-in against Spark, the quoted implementation, run-time + compile-time benchmarks, recommendation. |
-| **[scala3-encoder/MIGRATION.md](scala3-encoder/MIGRATION.md)** | The operational checklist: which file, which Spark module, which lines — to actually upstream this. |
-| [scala3-encoder/REFLECTION_REPLACEMENT.md](scala3-encoder/REFLECTION_REPLACEMENT.md) | Bridge design, decisions, milestones; §2.1.1 = the 2-line execution-wall patch. |
-| [scala3-encoder/UPSTREAM_SESSION_BUILDER.md](scala3-encoder/UPSTREAM_SESSION_BUILDER.md) | Upstreaming brief for the `SparkSession.builder()` wall: what landed on Spark master 2026-08-23 (SPARK-57548 / SPARK-58169), why we target master rather than backport, and the one issue still worth filing. |
-| [scala3-encoder/SCALA3_SUPERSET.md](scala3-encoder/SCALA3_SUPERSET.md) | Behaviors beyond Spark's encoder model (enums, ADTs, extensions). |
-| [scala3-encoder/ENCODER_PARITY.md](scala3-encoder/ENCODER_PARITY.md) | `ProtoEncoder` ↔ Spark `AgnosticEncoder` variant-by-variant parity. |
-| [scala3-encoder/ENCODER_DEEP_DIVE.md](scala3-encoder/ENCODER_DEEP_DIVE.md) | Beginner-friendly guide to what encoders are and how we derive them. |
-| [scala3-encoder/INFRASTRUCTURE.md](scala3-encoder/INFRASTRUCTURE.md) | Cross-version (Scala 3 ↔ 2.13) build topology + **how to run everything** + measurement validity. |
-| [scala3-encoder/BENCHMARKS.md](scala3-encoder/BENCHMARKS.md) | Benchmark suite, methodology, and EC2 / cross-arch runs (merged from the former methodology + cloud docs). |
-| [scala3-encoder/AOT_ROADMAP.md](scala3-encoder/AOT_ROADMAP.md) | GraalVM `native-image` follow-up — what else blocks AOT beyond the encoder. |
-| [scala3-encoder/archive/REPORT_encoder_perf.md](scala3-encoder/archive/REPORT_encoder_perf.md) | **Archived.** The original per-row "ceiling" study (UnsafeRow/Arrow serializers). Superseded as the headline by REPORT.md; kept for its per-row data. |
+| **[scala3-encoder/REPORT.md](scala3-encoder/REPORT.md)** | The writeup: blocker → replacement → results → migration argument. **The artifact.** |
+| **[scala3-encoder/UPSTREAMING.md](scala3-encoder/UPSTREAMING.md)** | How this goes upstream: current upstream state (SPARK-57548 / SPARK-58169), the position (Spark master, no backports, Scala 3.9 LTS), the step-by-step checklist, and the small issues still worth filing. |
+| [scala3-encoder/DESIGN.md](scala3-encoder/DESIGN.md) | The design reference: decisions, the seam, the bridge, output rules, the oracle harness, the type map against Spark's `AgnosticEncoder`, behaviors beyond Spark's model, milestones. Includes the 2-line execution-wall patch. |
+| [scala3-encoder/DERIVATION_COMPARISON.md](scala3-encoder/DERIVATION_COMPARISON.md) | The two compile-time designs (`Mirror`/`inline` vs `scala.quoted`): audit against Spark, run-time and compile-time benchmarks, recommendation. |
+| [scala3-encoder/RUNNING.md](scala3-encoder/RUNNING.md) | Cross-version (Scala 3 ↔ 2.13) build topology, **how to build, test and run every benchmark** (including the pod run), and the methodology rules. |
+| [scala3-encoder/AOT_ROADMAP.md](scala3-encoder/AOT_ROADMAP.md) | GraalVM `native-image` follow-up: what else blocks AOT beyond the encoder. |
+
+Archived, kept for reference: [scala3-encoder/archive/REPORT_encoder_perf.md](scala3-encoder/archive/REPORT_encoder_perf.md)
+(the original per-row "ceiling" study, with its UnsafeRow/Arrow serializer data) and
+[scala3-encoder/archive/ENCODER_DEEP_DIVE.md](scala3-encoder/archive/ENCODER_DEEP_DIVE.md) (an early
+beginner's guide to encoders; its figures predate the current suite).
 
 ## General query-compiler
 
