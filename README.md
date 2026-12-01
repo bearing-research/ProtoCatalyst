@@ -172,7 +172,7 @@ The encoder/reflection thesis lives in `encoder`, `encoder-spark`, `spark-reflec
 |--------|-------|-------------|
 | `encoder` | 3 | Compile-time encoder derivation (`ProtoEncoder`, `InlineRowSerializer`) |
 | `encoder-spark` | 3 | `deriveAgnosticEncoder` / `ProtoEncoder → AgnosticEncoder` bridge (Spark 2.13 jars via `for3Use2_13`) |
-| `spark-reflection-patch` | 2.13 | The 2-line patched `ScalaReflection` (the execution-wall down-payment, REPORT §3) |
+| `spark-reflection-patch` | 2.13 | Spark 4.3.0's `ScalaReflection` with one change, a `findConstructor` fallback on Java reflection (the 2-line down-payment it once carried is upstream as SPARK-57548; REPORT §3) |
 | `benchmark-spark` | 2.13 | Spark comparison benchmarks + the parity-golden generator |
 | `core` | 3 | Shared IR (types, schema, `ProtoExpr`/plans), 41-rule optimizer, JSON + Protobuf codec |
 | `proto` | Java | Protobuf schema definitions (consumed by both Scala versions) |
@@ -198,7 +198,7 @@ The encoder/reflection thesis lives in `encoder`, `encoder-spark`, `spark-reflec
 sbt compile                                   # all modules, both Scala versions
 sbt 'encoderSpark/testOnly *AgnosticDerivationSpec *QuotedAgnosticDerivationSpec'  # both drop-ins vs Spark's reflective goldens
 sbt 'encoderSpark/testOnly *ExecutionWallSpec'        # end-to-end round-trip through Spark's codegen
-sbt test                                      # everything (~2,700 tests)
+sbt test                                      # everything (~2,800 tests)
 ```
 
 Requirements: **Scala 3.9.0** (the 3.9 LTS) / 2.13.18 (Spark modules), **JDK 21+**, **sbt 1.12+**. Spark 4.3.0.
@@ -211,7 +211,7 @@ Full index: **[docs/README.md](docs/README.md)**.
 - **[REPORT.md](docs/scala3-encoder/REPORT.md)** — the write-up: the blocker (§1–§3, incl. the #25896
   crash), the replacement (§5–§7), faithfulness + cost results (§8–§10), and migration (§11). *Start here.*
 - [UPSTREAMING.md](docs/scala3-encoder/UPSTREAMING.md) — upstream state, position, the step-by-step checklist
-- [DESIGN.md](docs/scala3-encoder/DESIGN.md) — bridge design, type map, beyond-Spark superset, the 2-line wall patch (§2.1.1)
+- [DESIGN.md](docs/scala3-encoder/DESIGN.md) — bridge design, type map, beyond-Spark superset, the wall patch (§2.1.1, now upstream)
 - [DERIVATION_COMPARISON.md](docs/scala3-encoder/DERIVATION_COMPARISON.md) — the two implementations (`scala.quoted` vs `Mirror`): audit, benchmarks, recommendation
 - [RUNNING.md](docs/scala3-encoder/RUNNING.md) — cross-version build topology, how to run everything, methodology
 - [ENCODER_DEEP_DIVE.md](docs/scala3-encoder/archive/ENCODER_DEEP_DIVE.md) — a beginner-friendly encoder guide (archived)

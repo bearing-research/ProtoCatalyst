@@ -616,7 +616,7 @@ enum Color { case Red, Green, Blue }
 | **Ours** | `TransformingEncoder(clsTag, StringEncoder, name-codec, nullable = true)`. Also for a sealed family of `case object`s (both drop-ins). |
 | **Why this shape** | Faithful round-trip: a bare `StringEncoder` would deserialize to a `String`, losing the enum. The codec maps `Color ↔ "Red"` by case name. The bridge's codec uses **Java** reflection (`Color$.MODULE$.valueOf`) — *not* the `scala.reflect.runtime` we eliminate — at ser/deser time; both drop-ins use a table of the case values generated at compile time, with no reflection at all. |
 | **Impl** | Bridge: `AgnosticEncoderBridge.scala`: `StringType` case detects `scala.reflect.Enum.isAssignableFrom(clsTag.runtimeClass)` → `scala3EnumEncoder`. `ProtoEncoder` side: `deriveEnum` → all-singleton → `makeEnumEncoder` (`StringType`). Drop-ins: `AgnosticDerivation.deriveSum`, and the enum / sealed-family case of `QuotedAgnosticDerivation`'s type walk (checked before the product case), emit the same `TransformingEncoder`-over-String shape for an all-singleton sum; the codec is built at compile time rather than calling `valueOf` through Java reflection (see the files). |
-| **Validation** | Self-consistency: `canonical(Color) == "Transforming[Color,StringEncoder]"` for both forms (`AgnosticEncoderBridgeSpec`, `AgnosticDerivationSpec`), and round-trips of an enum and a sealed case-object family through Spark's ser/deser (`ExecutionWallSpec`, `MirrorDerivationAuditSpec`, `QuotedAgnosticDerivationSpec`). No Spark golden possible. |
+| **Validation** | Self-consistency: `canonical(Color) == "Transforming[Color,StringEncoder]"` for the bridge and both drop-in forms (`AgnosticEncoderBridgeSpec`, `AgnosticDerivationSpec`, `QuotedAgnosticDerivationSpec`), and round-trips of an enum and a sealed case-object family through Spark's ser/deser (`ExecutionWallSpec`, `MirrorDerivationAuditSpec`, `QuotedAgnosticDerivationSpec`). No Spark golden possible. |
 
 ### 8.3 Scala 3 `enum` (data-carrying) / sealed-trait ADTs — sum types
 
@@ -644,9 +644,10 @@ case class Deep(tags: Seq[Address], lookup: Map[String, Address], maybe: Option[
 |---|---|
 | **Spark** | Handles `Seq[CaseClass]` etc. via runtime reflection on the element type. |
 | **Ours (the subtlety)** | The element of a collection/option/map may be a *case class*, which has **no freely-summonable** `ProtoEncoder` given (case classes derive via `ProtoEncoder.derived`, not as a given). A plain `using ProtoEncoder[E]` can't reach derivation. The fix is a **Scala 3 metaprogramming** one: the collection/option/map givens are `inline given` that resolve the element via the inline `summonEncoder`, whose `Mirror.ProductOf → derived` branch composes the case class (history: M2, §10). |
+| **Drop-ins** | The `Mirror` form uses the same pattern: its `Option`/collection/`Map` `inline given`s resolve the element through `summonAgnostic`, whose `Mirror.ProductOf` branch derives a case class. The `scala.quoted` form needs no such device: its type walk recurses into the element type, as `encoderFor` does. |
 | **Why Scala 3** | This "inline given that derives its type argument on demand" pattern is specific to Scala 3 inline metaprogramming; it replaces what Spark does with reflection. A blanket auto-derive given would collide with the tuple/collection givens, so the targeted `inline`-`summonEncoder` route is used. |
 | **Impl** | `ProtoEncoder.scala`: `inline given seqEncoder/listEncoder/vectorEncoder/setEncoder/arrayEncoder/optionEncoder/mapEncoder`, constructing via public `makeOptionEncoder`/`makeCollectionEncoder`/`makeMapEncoder` factories (inline can't reference the private encoder classes at external call sites). |
-| **Validation** | Faithful-subset parity (`Deep` test) — this one *does* have a Spark golden, since `Seq[CaseClass]` is in Spark's world. |
+| **Validation** | Faithful-subset parity (`Deep`, for the bridge and both drop-ins) — this one *does* have a Spark golden, since `Seq[CaseClass]` is in Spark's world. |
 
 ### 8.5 Types beyond Spark (superset, but not Scala-3-language-specific)
 
@@ -678,7 +679,7 @@ internal `spark.sql.timeType.enabled` is set). The drop-in derivations do cover 
 | Derivation engine | `TypeTag` + runtime reflection | compile time (`Mirror`/`inline` or `scala.quoted`), no reflection | whole parity suite |
 | Simple Scala 3 `enum`, sealed `case object` family | none | `TransformingEncoder` over String (name codec) | self-consistency + round-trip |
 | Data-carrying ADT / sum type | none | engine: discriminated union; to Spark: compile error (both drop-ins) / runtime reject (bridge) | self-consistency |
-| Collection/Option/Map of case class | reflection | `inline given` + `summonEncoder` | parity (has golden) |
+| Collection/Option/Map of case class | reflection | `inline given` + an inline summon (bridge, `Mirror` form); a recursive type walk (`scala.quoted` form) | parity (has golden) |
 | UUID / OffsetDateTime / ZonedDateTime | reject | **`TransformingEncoder` over String** (lossless codec) | self-consistency + e2e round-trip |
 | java.util.Date / LocalTime | reject | reject (not bridged); the drop-ins cover `LocalTime` | n/a (`LocalTime` in the drop-ins: `Timed` golden) |
 

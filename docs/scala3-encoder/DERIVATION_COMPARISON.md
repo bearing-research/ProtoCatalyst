@@ -1,6 +1,6 @@
 # Two compile-time derivations of `AgnosticEncoder`: `Mirror`/`inline` vs `scala.quoted`
 
-**Status (2026-11-28):** both implemented, both checked against Spark-generated structural and
+**Status (2026-11-30):** both implemented, both checked against Spark-generated structural and
 byte-level goldens, both benchmarked on dedicated cores. Companion to REPORT §11b (the single-file
 drop-in, which either form can be) and §11c (this comparison).
 
@@ -12,7 +12,7 @@ Scala 3 offers two reflection-free ways to replace Spark's `ScalaReflection.enco
 | Mechanism | Implicit resolution: `summonFrom`/`summonInline` over `given AgnosticEncoder[X]` leaves, `Mirror.ProductOf`/`SumOf` for structure | A compile-time recursive walk over `quotes.reflect.TypeRepr`, emitting the `AgnosticEncoder` constructor tree |
 | Relation to Spark's code | A new algorithm (typeclass-style) | A transliteration of `encoderFor(tpe, seenTypeSet, path)`: the same case order, the same `<:<` tests and the same error conditions, with `universe.Type` replaced by `TypeRepr` |
 | Call site | `import AgnosticDerivation.given`; `deriveAgnosticEncoder[T]` (needs `Mirror.Of[T]`) | `deriveAgnosticEncoder[T]`; no import, no `Mirror` bound |
-| Size | 306 lines (197 non-comment) | 365 lines (285 non-comment); Spark's `encoderFor` body is ~142 |
+| Size | 312 lines (198 non-comment) | 366 lines (285 non-comment); Spark's `encoderFor` body is ~142 |
 | Dependencies | Spark encoder model + stdlib | Spark encoder model + stdlib + `javax.lang.model.SourceVersion` (as Spark uses) |
 | Drop-in guard | ✅ `dropInGuard` module: recompiled under `org.apache.spark.sql.catalyst.encoders` on a Spark-only classpath | ✅ same module |
 
@@ -24,14 +24,15 @@ asserts that both make Spark write the same `UnsafeRow` bytes as its reflective 
 
 ## 1. Audit of the `Mirror` form (A) against Spark's `encoderFor`
 
-Method: the parity corpus was extended from 14 to 21 Spark-generated goldens. The new goldens cover
+Method: the parity corpus was extended from 14 to 21 Spark-generated goldens (22 since `Timed`, for
+`LocalTime`, joined). The new goldens cover
 shapes Spark's `encoderFor` supports but the original corpus never exercised
 (`AgnosticParityFixtures`: `MoreColls`, `SparkLeaves`, `BoxInt`, `JavaEnums`, `ScalaEnum`,
 `ValueClass`, `NestedColls`). Scala-3-side fixtures cover behavior Spark rejects or defines at run
 time (`ParityCorpus.scala`). The canonical dump was also tightened. It now renders every non-closure
 field: field metadata, iterable `lenientSerialization`, the presence of an outer pointer, Map and
 enum classes, and full names for library classes (`collection.Seq` ≠ `immutable.Seq`). There are
-also 23 byte-level goldens: the `UnsafeRow` Spark writes for a fixed value of each corpus type
+also 23 byte-level goldens (24 now): the `UnsafeRow` Spark writes for a fixed value of each corpus type
 (plus all-null and all-`None` variants). Every finding below is pinned by a test in
 `MirrorDerivationAuditSpec`, so a change shows up as a deliberate test change.
 
@@ -79,9 +80,9 @@ Compiles, but differs from Spark (silent):
 | `java.lang.Void` | `ENCODER_NOT_FOUND` (only Scala `Null` reaches `NullEncoder`) | `NullEncoder` (harmless superset; B rejects it, as Spark does) |
 
 ### 1c. Everything else checks out
-All 21 Spark goldens except `ScalaEnum` and `ValueClass` match, structurally and byte for byte.
+All 22 Spark goldens except `ScalaEnum` and `ValueClass` match, structurally and byte for byte.
 Every corpus type round-trips through Spark's real serializer and deserializer. The full
-`encoderSpark` suite passes (282 tests).
+`encoderSpark` suite passes (329 tests).
 
 ---
 
@@ -208,7 +209,7 @@ Speed-ups over Spark's `encoderFor`:
 Reading:
 - **The drop-in is ~2,400× faster than Spark single-threaded, not ~240×.** The REPORT §9 headline
   table measures the bridge, which is the repo's two-layer path and is not proposed upstream (237×
-  here, 270× on the 9575F, 389× on the M1 with 4.1.2). The file proposed upstream is about **10×**
+  here, 270–308× on the 9575F, 389× on the M1 with 4.1.2). The file proposed upstream is about **10×**
   faster again than the bridge (16× for B).
 - Spark's throughput *falls* from 1 to 8 threads (4,767 → 3,611) because its derivation serializes
   on a global lock (REPORT §9d). On the 9575F it fell much further, 3,429 → 821. The compile-time
@@ -250,7 +251,7 @@ is the M1's order of magnitude. On this machine every form costs about 5–12 ms
 |---|---|---|
 | Spark parity, 22 structural goldens | 20 / 22 (`Enumeration`, value-class fields compile-rejected) | ✅ 22 / 22 |
 | Spark parity, `UnsafeRow` bytes | ✅ every type it derives (22 / 24) | ✅ 24 / 24 |
-| Silent divergences from Spark (§1b) | 3 (UDT schema, no outer pointer, digit-led field names) | 0 known (2 documented deviations, §2) |
+| Silent divergences from Spark (§1b) | 3 (UDT schema, no outer pointer, digit-led field names), plus `java.lang.Void` accepted (a superset) | 0 known (2 documented deviations, §2) |
 | Error messages | generic, no type/path (keyword field names: Spark's error class + name) | Spark's error class + `WalkedTypePath` |
 | Spark's run-time rejections at compile time | data-carrying ADT, keyword field names | ADT, cycles, all invalid field names, unsupported types |
 | Enum / case-object codec | generated value table | generated value table |
@@ -258,7 +259,7 @@ is the M1's order of magnitude. On this machine every form costs about 5–12 ms
 | Throughput, 1 thread (Lineitem / Mixed) | 11.5 M / 1.93 M ops/s | 18.4 M / 2.26 M ops/s |
 | Bytecode per call site | 1,656 B | 1,157 B |
 | Warm scalac per type | ~12 ms | ~5.4 ms |
-| Source size | 197 code lines | 285 code lines |
+| Source size | 198 code lines | 285 code lines |
 | Call-site ceremony | `import …AgnosticDerivation.given` + `Mirror.Of[T]` | none |
 | User-supplied leaf `given`s | yes (implicit search) | no (like Spark's `encoderFor`) |
 

@@ -117,7 +117,7 @@ build for the TPC-H demo).
 
 ```bash
 sbt compile                                             # all aggregated modules, both Scala versions
-sbt test                                                # full suite (~2,700 tests)
+sbt test                                                # full suite (~2,800 tests)
 sbt encoderSpark/test                                   # derivation parity + execution-wall e2e (Scala 3)
 
 sbt 'encoderSpark/testOnly *AgnosticDerivationSpec'     # the Mirror drop-in vs Spark's reflective goldens

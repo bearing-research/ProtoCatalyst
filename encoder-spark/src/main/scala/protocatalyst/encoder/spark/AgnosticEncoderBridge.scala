@@ -101,7 +101,10 @@ object AgnosticEncoderBridge:
       case ProtoType.CalendarIntervalType  => CalendarIntervalEncoder
       case ProtoType.VariantType           => VariantEncoder
       case ProtoType.TimeType(_)           =>
-        reject(enc, "LocalTime/TimeType — Spark 4.1 has no AgnosticEncoder for it")
+        reject(
+          enc,
+          "LocalTime/TimeType — not yet bridged (Spark's LocalTimeEncoder needs spark.sql.timeType.enabled)"
+        )
       case ProtoType.CharType(n)    => CharEncoder(n)
       case ProtoType.VarcharType(n) => VarcharEncoder(n)
 
