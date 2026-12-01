@@ -1,5 +1,16 @@
 # Two compile-time derivations of `AgnosticEncoder`: `Mirror`/`inline` vs `scala.quoted`
 
+**In plain terms.** This project replaces Spark's reflective `encoderFor`, which builds encoders at
+run time, with a function that builds the same encoder description (`AgnosticEncoder`) at compile
+time. There are two ways to write that function in Scala 3, and the repo has both:
+- **A** uses Scala 3's typeclass features (`given` instances and the compiler's `Mirror` description
+  of a case class);
+- **B** is a `scala.quoted` macro, code that runs inside the compiler and walks the type the same way
+  Spark's `encoderFor` does.
+
+This document checks each against Spark's own output (§1–§2), measures both (§3), and recommends
+one (§4). Unfamiliar terms are in the [glossary](GLOSSARY.md).
+
 **Status (2026-11-30):** both implemented, both checked against Spark-generated structural and
 byte-level goldens, both benchmarked on dedicated cores. Companion to REPORT §11b (the single-file
 drop-in, which either form can be) and §11c (this comparison).

@@ -1,5 +1,11 @@
 # Running: build, test and benchmark
 
+**In plain terms.** This project compares two things that cannot live in the same Scala version:
+Spark's current encoder derivation, which exists only on Scala 2.13, and its compile-time
+replacement, which exists only on Scala 3. This document explains how one build compiles both
+(§1), gives the command for every test and benchmark (§2–§3), and sets the rules every published
+number follows (§4). Unfamiliar terms are in the [glossary](GLOSSARY.md).
+
 The one reference for how to build, test and benchmark the reflection-replacement work
 ([`DESIGN.md`](DESIGN.md), [`REPORT.md`](REPORT.md)), and the
 methodology rules every published number follows. It covers how a single sbt build runs **two Scala

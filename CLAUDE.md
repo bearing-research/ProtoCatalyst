@@ -30,6 +30,7 @@ Key docs (docs are split into `docs/scala3-encoder/`, `docs/compiler/`, `docs/de
 - `docs/scala3-encoder/UPSTREAMING.md` — upstream state, the position (master, no backports, 3.9 LTS), the step-by-step checklist (§3), the issues still worth filing (§4).
 - `docs/scala3-encoder/DESIGN.md` — design reference: decisions, bridge, oracle harness, type map vs `AgnosticEncoder` (§7), beyond-Spark superset (§8), milestones; §2.1.1 = the wall patch.
 - `docs/scala3-encoder/DERIVATION_COMPARISON.md` — the two drop-in implementations (`scala.quoted` vs `Mirror`): audit, benchmarks, recommendation.
+- `docs/scala3-encoder/GLOSSARY.md` — plain-language definitions of every term; the docs' entry points (README, REPORT opening and Part 1) are written for a reader who knows Scala but not Spark internals, so keep them that way.
 - `docs/scala3-encoder/RUNNING.md` — cross-version build mechanics + **how to run every test and benchmark** (incl. the pod run) + methodology rules.
 - Benchmark figures live only in REPORT §9–§10b and DERIVATION_COMPARISON §3; other docs link there.
 

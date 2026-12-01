@@ -1,5 +1,14 @@
 # Design: A compile-time replacement for Spark's Scala reflection surface
 
+**In plain terms.** Spark builds an *encoder* for every type in a typed `Dataset[T]`: the piece
+that converts your objects to Spark's internal rows and back. Today it does that by inspecting the
+type at run time with Scala 2 reflection, which Scala 3 does not have. This project builds the same
+encoders at compile time. This document is the design reference behind that: the decisions, how
+the repo's own derivation (`ProtoEncoder`) is converted into Spark's encoder description (the
+*bridge*), how results are checked against Spark, a type-by-type comparison with Spark's encoder
+model (§7), and the Scala 3 types Spark cannot encode (§8). For the story and the results, read
+[`REPORT.md`](REPORT.md) first; unfamiliar terms are in the [glossary](GLOSSARY.md).
+
 **Status:** implemented. The bridge (M0–M3; M4 partial), the benchmarks (M5), the execution-wall
 patch (M6) and the drop-in derivation (M7), in two implementations — `AgnosticDerivation`
 (`Mirror`/`inline`) and `QuotedAgnosticDerivation` (`scala.quoted`) — are done; see §10,

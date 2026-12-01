@@ -1,5 +1,12 @@
 # GraalVM AOT for Apache Spark — A Roadmap
 
+**In plain terms.** GraalVM `native-image` compiles a Java program ahead of time ("AOT") into a
+standalone executable that starts in milliseconds. It must know every class in advance, so code
+that generates classes at run time (as Spark's code generation does), or reflects on types it was
+not told about, gets in the way. Spark's reflective encoder derivation is one such blocker; this
+project removes it. This document asks what else stands in the way. Unfamiliar terms
+are in the [glossary](GLOSSARY.md).
+
 *Companion to [`REPORT.md`](REPORT.md). The main report establishes that
 Spark's `ExpressionEncoder` is the load-bearing structural blocker for
 both Scala 3 migration and GraalVM `native-image` compilation, and

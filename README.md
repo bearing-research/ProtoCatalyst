@@ -1,26 +1,34 @@
 # ProtoCatalyst
 
-**Replacing Apache Spark's runtime-reflection encoder derivation with Scala 3 compile-time
-derivation — to help unblock Spark's migration to Scala 3.**
+**Helping Apache Spark move to Scala 3 by building Spark's encoders at compile time instead of with
+runtime reflection.**
 
-Spark derives `Dataset[T]` encoders through `ScalaReflection.encoderFor[T: TypeTag]`, which uses the
-Scala 2 runtime-reflection universe. That universe is the structural blocker for a Scala 3 Spark — and,
-as of Scala 3.8, it does not merely fail to derive, it **crashes on initialization**
-([scala/scala3#25896](https://github.com/scala/scala3/issues/25896): `FatalError: class Array does not
-have a member apply`, an open, high-priority compiler regression that names Spark). ProtoCatalyst
-derives the same encoders at **compile time** with no `scala.reflect.runtime`, producing Spark's own
-`AgnosticEncoder`, validated against Spark's reflective output.
+New to the terms below? The [glossary](docs/scala3-encoder/GLOSSARY.md) explains each one in plain
+language.
 
-> The headline work is the **encoder / reflection replacement** below. The repo also contains a broader
-> compile-time query compiler and a Truffle execution-backend exploration — see [Also in this
-> repo](#also-in-this-repo) — but those are secondary.
+## The problem
 
----
+Apache Spark is built only for Scala 2.13. The largest single obstacle to a Scala 3 build is in its
+typed API, `Dataset[T]`.
 
-## The replacement, in one example
+To store your objects, say a `Dataset[Person]`, Spark needs an **encoder**: the piece that converts
+a `Person` to Spark's internal row format and back. Spark builds encoders automatically, in a
+function called `ScalaReflection.encoderFor`. That function inspects `Person` **while the program
+runs**, using Scala 2's runtime-reflection library and a compiler-supplied `TypeTag[Person]`.
 
-Derive a real Spark `ExpressionEncoder[T]` from a **Scala 3** process — no `TypeTag`, no runtime
-reflection — and feed it straight into Spark's unmodified serializer/deserializer:
+Scala 3 has neither. It has no `TypeTag`, and on Scala 3.8 and later the Scala 2 reflection library
+crashes as soon as it starts ([scala/scala3#25896](https://github.com/scala/scala3/issues/25896), an
+open compiler bug that names Spark). So a Scala 3 Spark needs another way to build encoders.
+
+## What this project does
+
+It builds the same encoders **at compile time**. The compiler already knows every field of
+`Person`, so a Scala 3 macro can work out the encoder while your code compiles. Nothing is
+inspected at run time.
+
+The trick is where it plugs in. Spark's `encoderFor` produces a plain description of the encoder,
+an `AgnosticEncoder`, and everything after that step uses only the description. This project
+produces the **same `AgnosticEncoder`**, so the rest of Spark runs unchanged.
 
 ```scala
 import protocatalyst.encoder.spark.QuotedAgnosticDerivation.deriveAgnosticEncoder
@@ -29,115 +37,95 @@ import org.apache.spark.sql.catalyst.encoders.ExpressionEncoder
 case class Address(street: String, city: String, zip: String)
 case class Person(name: String, age: Int, address: Address)
 
-// A compile-time macro emits Spark's AgnosticEncoder directly — the equivalent of
-// ScalaReflection.encoderFor[Person], with nothing from scala.reflect.runtime.
+// Worked out by the compiler. Equal to what ScalaReflection.encoderFor[Person] builds at run
+// time, with no runtime reflection and no TypeTag.
 val enc: ExpressionEncoder[Person] = ExpressionEncoder(deriveAgnosticEncoder[Person])
 ```
 
-`deriveAgnosticEncoder[T]` (module `encoder-spark`) produces the exact `AgnosticEncoder` Spark would
-have built reflectively. Everything downstream — `ExpressionEncoder`, the serializer/deserializer
-codegen, Spark Connect's wire protocol — is **untouched**, because they already consume
-`AgnosticEncoder`.
+`ExpressionEncoder` is Spark's working encoder. Spark's serializer, deserializer and Spark Connect
+take it from here exactly as they would with a reflective one.
 
-The derivation comes in **two interchangeable implementations**, each a single self-contained file
-with the same entry point and the same output:
+### Two implementations
 
-| | `scala.quoted` | `Mirror`/`inline` |
+`deriveAgnosticEncoder` exists in two forms. Each is one self-contained file, and the two give equal
+results wherever both work. Which one to propose to Spark is still open.
+
+| | `scala.quoted` form | `Mirror` form |
 |---|---|---|
 | File | [`QuotedAgnosticDerivation.scala`](encoder-spark/src/main/scala/protocatalyst/encoder/spark/QuotedAgnosticDerivation.scala) (~285 code lines) | [`AgnosticDerivation.scala`](encoder-spark/src/main/scala/protocatalyst/encoder/spark/AgnosticDerivation.scala) (~200 code lines) |
-| How | A compile-time walk over the type, transliterating `encoderFor` case for case: same case order, same subtype tests, same error conditions | Implicit resolution over `given` leaf encoders, `Mirror.ProductOf`/`SumOf` for structure |
-| Call site | `deriveAgnosticEncoder[T]` | `import AgnosticDerivation.given`; `deriveAgnosticEncoder[T]` with a `Mirror.Of[T]` |
-| Covers beyond the other | `@SQLUserDefinedType`/UDT registry, `scala.Enumeration`, value-class fields, Spark's own rejections (with Spark's error class and the field path) at compile time | — (these are limits of the `Mirror` model) |
+| How it works | A macro that walks the type the same way `encoderFor` does, case for case. A reviewer can read the two side by side. | Scala 3's typeclass machinery: a `given` encoder for each basic type, and the compiler's `Mirror` description of each case class. |
+| How you call it | `deriveAgnosticEncoder[T]` | `import AgnosticDerivation.given`, then `deriveAgnosticEncoder[T]` |
+| Extra coverage | Also handles user-defined types (UDTs), `scala.Enumeration`, value-class fields, and reports Spark's own errors at compile time | None. Those shapes are invisible to a `Mirror`. |
 
-Wherever both derive, they produce the same encoder, node for node. The comparison, with audit,
-benchmarks and a recommendation (the `scala.quoted` form, for reviewability and parity), is
-[DERIVATION_COMPARISON.md](docs/scala3-encoder/DERIVATION_COMPARISON.md); which one to propose
-upstream is still open.
+[DERIVATION_COMPARISON.md](docs/scala3-encoder/DERIVATION_COMPARISON.md) compares them in detail
+and recommends the `scala.quoted` form.
 
-### Faithfulness
+### How we know it is right
 
-The derived encoder is validated against Spark itself, not just against our own interpreter:
-- **Structural + byte parity**, for both implementations, vs goldens generated by Spark's reflective
-  `ScalaReflection.encoderFor` across the full corpus (primitives, decimals, temporal, `Option`, collections, `Map`, nested
-  products, tuples, plus Scala-3 enums/extension types).
-- **End-to-end execution**: on stock Spark 4.3.0 (the first release with the 2-line `ScalaReflection`
-  fix, below), the derived encoders round-trip real values through Spark's **unmodified** codegen
-  ser/deser from a Scala 3 process (`ExecutionWallSpec`, the same corpus through each form) and
-  drive a real typed `Dataset` query through a stock `SparkSession` with each form's encoders
-  (`SparkSessionWallSpec`). On the Spark
-  master nightly, both pass typed `groupByKey`/`joinWith`/parquet workloads (`tools/master-probe`).
+Stock Spark is the reference. The tests compare this project's output with what Spark's own
+reflective `encoderFor` produces, run on Scala 2.13:
 
----
-
-## Migrating to Spark
-
-**There is no ProtoCatalyst IR to adopt.** The thing a Spark maintainer takes is **one file**: either
-implementation above. Each one's entire dependency surface is **Spark's own encoder model + the
-Scala/JDK standard library**, nothing else. Each emits Spark's `AgnosticEncoder` nodes directly:
-no `ProtoEncoder`, no `ProtoType`, no bridge. (Those belong to this repo's *engine-independent* path,
-which also targets non-Spark backends; inside Spark there is no second backend, so `AgnosticEncoder` is
-the only encoder description needed, and they do not go upstream.) **Rename its package to wherever it
-belongs in `sql-api`/`catalyst`, and `deriveAgnosticEncoder[T]` is the reflection-free replacement for
-`ScalaReflection.encoderFor`.**
-
-This "drop-in" claim is **checked on every build**, not asserted: the `dropInGuard` module (build.sbt)
-compiles a copy of each file with *only* its package line rewritten to
-`org.apache.spark.sql.catalyst.encoders` — a split package with the real `spark-catalyst` jar — on a
-classpath holding nothing but Spark and the Scala/JDK standard library. If either file ever picked up a
-`protocatalyst.*` dependency (qualified or not) or otherwise stopped being a valid member of Spark's
-encoder package, the build would break. **Correctness** of the derived encoders is in turn validated
-against Spark itself: `AgnosticDerivationSpec` and `QuotedAgnosticDerivationSpec` assert their output is
-structurally identical to goldens generated by Spark's *own* reflective `encoderFor`,
-`RowBytesParitySpec` that both make Spark write the same `UnsafeRow` bytes, and the round-trip specs
-drive real values through Spark's unmodified serializer/deserializer codegen using
-`deriveAgnosticEncoder[T]` **directly** (the exact drop-in, not by proxy) — `ExpressionEncoder(enc).resolveAndBind().createSerializer()/
-createDeserializer()`, the path `Dataset[T]` itself drives.
-
-Integrating either file is three changes, in increasing size — a precise step-by-step (which file goes in
-which module, which lines change) is in **[UPSTREAMING.md](docs/scala3-encoder/UPSTREAMING.md) §3**; the
-argument is [REPORT §11](docs/scala3-encoder/REPORT.md):
-
-1. **Call it from `ExpressionEncoder.apply[T]()` on the Scala 3 build** — `deriveAgnosticEncoder[T]`
-   instead of `ScalaReflection.encoderFor[T]`; the reflective body stays for 2.13. Same `AgnosticEncoder`
-   output, so everything downstream (`ExpressionEncoder`, serializer/deserializer codegen, Spark Connect)
-   is unchanged.
-2. ~~**De-reflect the `ScalaReflection` object** so it loads on Scala 3.~~ **Already upstream, as of
-   2026-08-23.** The two lines (`val universe` → `lazy val`; `encodeFieldNameToIdentifier` →
-   `NameTransformer.encode`) landed on master as
-   [SPARK-57548](https://github.com/apache/spark/pull/57303), and the matching `SparkSession.builder()`
-   wall as [SPARK-58169](https://github.com/apache/spark/pull/57302) — both reached independently of
-   this project, which is a useful corroboration of the diagnosis. Both ship in **Spark 4.3.0**, which
-   this repo builds on; 4.1.x and 4.2.x still carry the walls. **This step is done** and the ask is
-   items 1 and 3. (`findConstructor`'s rarely-hit companion-`apply` fallback is still reflective
-   upstream; de-reflected here and proven by `FindConstructorFallbackSpec` — an edge-case follow-up
-   someone may still file. See [UPSTREAMING.md](docs/scala3-encoder/UPSTREAMING.md) §4.)
-3. **Change the ~16 `TypeTag` context bounds** in the public encoder-producing signatures (`Encoders`,
-   `SparkSession.implicits`, `ExpressionEncoder.apply`, and the `Dataset`/`functions`/`Aggregator`
-   methods that thread one), spanning `sql-api`/`catalyst`/`sql-core`. With the `Mirror` form the
-   replacement bound is `Mirror.Of[T]`; the `scala.quoted` form needs none.
-
-**Part 3 is not cost this introduces** — `TypeTag` does not exist on Scala 3, so *any* Scala-3 build of
-those APIs must drop it regardless of how encoders are derived. This work supplies the derivation those
-rewritten signatures need; without it you remove `TypeTag` and have nothing to replace the derivation.
-The end-user `Dataset` usage surface (`spark.createDataset`, `ds.map`, `as[T]`) is unchanged.
+- **Same description.** For every test type, the derived `AgnosticEncoder` equals the one Spark
+  builds, node by node: primitives, decimals, dates and times, `Option`, collections, `Map`, nested
+  case classes, tuples, Scala 3 enums.
+- **Same bytes.** Spark writes byte-for-byte the same internal rows with either encoder.
+- **Real execution.** On stock Spark 4.3.0, values go through Spark's unmodified serializer and back
+  (`ExecutionWallSpec`), and a real typed `Dataset` query runs on a stock `SparkSession` with each
+  form's encoders (`SparkSessionWallSpec`). On the Spark development branch (master), both forms
+  also pass typed `groupByKey`, `joinWith` and parquet workloads (`tools/master-probe`).
 
 ---
 
-## Results (encoder derivation)
+## What Spark would change
 
-Measured against Spark 4.3.0 with Scala 3.9.0 on a RunPod `cpu5c` pod (16 vCPU, AMD EPYC 4564P,
-quiet host, 2026-11-30); methodology, caveats and a second CPU in
-[REPORT.md](docs/scala3-encoder/REPORT.md) §9–§10b:
+There is nothing of ProtoCatalyst to adopt. Spark would take **one file**, either form, and change
+only its `package` line. Each file depends on Spark's encoder model and the Scala/JDK standard
+library, nothing else. A build check (`dropInGuard`) compiles each file under Spark's own package
+name on every build, so that claim stays true.
 
-- The two drop-in forms derive an encoder **~3,900× (`scala.quoted`) and ~2,400× (`Mirror`) faster**
-  single-threaded than Spark's reflective `ScalaReflection.encoderFor` (~240× for the repo's two-layer
-  bridge path, which the original §9 table measures). On an EPYC 9575F the same ratios were
-  4,800–6,200×, 3,600–3,950× and 270–310×. It removes the reflective part of the per-JVM
-  cold start that short-lived drivers pay every run: the first encoder in a fresh JVM costs
-  **~0.36 s less** (~0.92 s reflective vs ~0.56 s compile-time, §10b). The reflective derivation also
-  runs under a global lock in Spark (§4/§9).
-- Separately, byte-identical per-row serializers: `UnsafeRowSerializer` ~1.16× faster (geomean of 12
-  microbenchmarks); the Arrow serializer ~8% faster with ~43% less per-row allocation (§10).
+Adopting it means three changes:
+
+1. **Call `deriveAgnosticEncoder[T]` instead of `encoderFor[T]`** in Spark's Scala 3 build. The
+   output is the same, so nothing downstream changes. The Scala 2.13 build keeps `encoderFor`.
+2. ~~**Make the `ScalaReflection` object load on Scala 3.**~~ **Already done upstream.** Two small
+   fixes landed on Spark's master branch on 2026-08-23, independently of this project:
+   [SPARK-57548](https://github.com/apache/spark/pull/57303) (the `ScalaReflection` object) and
+   [SPARK-58169](https://github.com/apache/spark/pull/57302) (`SparkSession.builder()`). Both ship
+   in **Spark 4.3.0**, which this repo builds on. One rarely used fallback is still reflective; see
+   [UPSTREAMING.md](docs/scala3-encoder/UPSTREAMING.md) §4.
+3. **Remove `TypeTag` from about 16 public signatures** (`Encoders`, `SparkSession.implicits`,
+   `ExpressionEncoder.apply`, and the `Dataset`, `functions` and `Aggregator` methods that pass one
+   along). With the `scala.quoted` form nothing replaces it; with the `Mirror` form it becomes
+   `Mirror.Of[T]`.
+
+Change 3 is not a cost of this approach. `TypeTag` does not exist in Scala 3, so any Scala 3 Spark
+must remove it. This project supplies what those signatures then need. User code (`createDataset`,
+`ds.map`, `as[T]`) does not change.
+
+The exact steps (which file goes in which module, which lines change) are in
+[UPSTREAMING.md](docs/scala3-encoder/UPSTREAMING.md) §3. The full argument is
+[REPORT.md](docs/scala3-encoder/REPORT.md) §11.
+
+---
+
+## Results
+
+Measured on 2026-11-30 against Spark 4.3.0 with Scala 3.9.0, on a quiet rented cloud machine (RunPod
+`cpu5c`, 16 vCPUs, AMD EPYC 4564P). Method and caveats: [REPORT.md](docs/scala3-encoder/REPORT.md)
+§9–§10b.
+
+- **Building an encoder is ~3,900× faster** with the `scala.quoted` form and **~2,400× faster** with
+  the `Mirror` form than with Spark's `encoderFor`, single-threaded. (The repo's own older path, the
+  bridge, is ~240× faster.) On a second CPU, an EPYC 9575F, the same ratios were 4,800–6,200×,
+  3,600–3,950× and 270–310×.
+- **Each fresh JVM starts ~0.36 s sooner.** The first encoder costs ~0.92 s with reflection and
+  ~0.56 s at compile time. Short-lived jobs pay this on every run.
+- **No global lock.** Spark's reflective derivation takes one JVM-wide lock, so threads deriving
+  encoders at once wait for each other. Compile-time derivation has none.
+- Separately, this repo has faster per-row serializers that produce identical bytes:
+  `UnsafeRowSerializer` is ~1.16× faster (geometric mean of 12 microbenchmarks), and the Arrow
+  serializer ~8% faster with ~43% less allocation per row (REPORT §10). They are not part of the
+  proposal.
 
 ---
 
@@ -210,6 +198,7 @@ Full index: **[docs/README.md](docs/README.md)**.
 **Encoder / reflection replacement (the thesis):**
 - **[REPORT.md](docs/scala3-encoder/REPORT.md)** — the write-up: the blocker (§1–§3, incl. the #25896
   crash), the replacement (§5–§7), faithfulness + cost results (§8–§10), and migration (§11). *Start here.*
+- [GLOSSARY.md](docs/scala3-encoder/GLOSSARY.md) — every term the encoder docs use, in plain language
 - [UPSTREAMING.md](docs/scala3-encoder/UPSTREAMING.md) — upstream state, position, the step-by-step checklist
 - [DESIGN.md](docs/scala3-encoder/DESIGN.md) — bridge design, type map, beyond-Spark superset, the wall patch (§2.1.1, now upstream)
 - [DERIVATION_COMPARISON.md](docs/scala3-encoder/DERIVATION_COMPARISON.md) — the two implementations (`scala.quoted` vs `Mirror`): audit, benchmarks, recommendation

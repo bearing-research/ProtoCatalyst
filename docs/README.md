@@ -14,8 +14,9 @@ Architecture decision records ([`decisions/`](decisions/)) are cross-cutting and
 
 ## Scala 3 / compile-time encoder (the reflection-replacement thesis)
 
-Six documents. Start with the report; benchmark figures live only in REPORT §9–§10b and
-DERIVATION_COMPARISON §3, and the other documents link there.
+Six documents and a glossary. Start with the report; if a term is unfamiliar, the
+[glossary](scala3-encoder/GLOSSARY.md) explains it in plain language. Benchmark figures live only in
+REPORT §9–§10b and DERIVATION_COMPARISON §3, and the other documents link there.
 
 | Doc | What it is |
 |---|---|
@@ -24,6 +25,7 @@ DERIVATION_COMPARISON §3, and the other documents link there.
 | [scala3-encoder/DESIGN.md](scala3-encoder/DESIGN.md) | The design reference: decisions, the seam, the bridge, output rules, the oracle harness, the type map against Spark's `AgnosticEncoder`, behaviors beyond Spark's model, milestones. Includes the execution-wall patch (§2.1.1), now upstream. |
 | [scala3-encoder/DERIVATION_COMPARISON.md](scala3-encoder/DERIVATION_COMPARISON.md) | The two compile-time designs (`Mirror`/`inline` vs `scala.quoted`): audit against Spark, run-time and compile-time benchmarks, recommendation. |
 | [scala3-encoder/RUNNING.md](scala3-encoder/RUNNING.md) | Cross-version (Scala 3 ↔ 2.13) build topology, **how to build, test and run every benchmark** (including the pod run), and the methodology rules. |
+| [scala3-encoder/GLOSSARY.md](scala3-encoder/GLOSSARY.md) | Plain-language definitions of every term the encoder documents use, readable top to bottom as a primer. |
 | [scala3-encoder/AOT_ROADMAP.md](scala3-encoder/AOT_ROADMAP.md) | GraalVM `native-image` follow-up: what else blocks AOT beyond the encoder. |
 
 Archived, kept for reference: [scala3-encoder/archive/REPORT_encoder_perf.md](scala3-encoder/archive/REPORT_encoder_perf.md)

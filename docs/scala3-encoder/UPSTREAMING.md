@@ -1,5 +1,11 @@
 # Upstreaming — state, position, checklist
 
+**In plain terms.** "Upstreaming" means getting this work into Apache Spark itself. The proposal is
+one source file that builds Spark's encoders at compile time instead of with Scala 2 runtime
+reflection, which a Scala 3 Spark cannot use. Some related fixes were already merged into Spark by
+someone else, so this document records what is already in Spark, what is left to propose, and the
+exact steps. Unfamiliar terms are in the [glossary](GLOSSARY.md).
+
 The single doc for how this work goes to Apache Spark: what is already upstream (§1), the position
 this project takes (§2), the step-by-step checklist — *what file you take, where it goes, what lines
 you change* (§3), and the small issues still worth filing (§4). The argument for *why* is
