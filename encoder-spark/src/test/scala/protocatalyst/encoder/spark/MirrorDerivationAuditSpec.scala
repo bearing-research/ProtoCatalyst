@@ -77,6 +77,18 @@ class MirrorDerivationAuditSpec extends FunSuite:
       Painted(1, Color.Blue)
     )
 
+  test("parity: a Scala Null field is NullEncoder, as in Spark's encoderFor"):
+    assertEquals(
+      canonical(deriveAgnosticEncoder[NullField]),
+      "Product[NullField](id:PrimitiveIntEncoder!,n:NullEncoder?)"
+    )
+    // Spark 4.3.0's own `ExpressionEncoder[NullField]` fails the same way: the constructor takes
+    // `scala.runtime.Null$`, and the deserializer passes `Object`.
+    val e = intercept[RuntimeException](
+      roundTrip(deriveAgnosticEncoder[NullField], NullField(1, null))
+    )
+    assert(e.getMessage.contains("EXPRESSION_DECODING_FAILED"), e.getMessage)
+
   // --- Spark's run-time rejections, at compile time ---
   test("Java-keyword field name: compile error with Spark's error class and the field name"):
     val errs = typeCheckErrors("AgnosticDerivation.deriveAgnosticEncoder[Kw]")
@@ -115,5 +127,10 @@ class MirrorDerivationAuditSpec extends FunSuite:
     )
   test("DIVERGES: a digit-led field name (`1st`) compiles (Spark rejects it)"):
     assert(typeChecks("AgnosticDerivation.deriveAgnosticEncoder[DigitLed]"))
+  test("DIVERGES: a java.lang.Void field compiles to NullEncoder (Spark: ENCODER_NOT_FOUND)"):
+    assertEquals(
+      canonical(deriveAgnosticEncoder[VoidField]),
+      "Product[VoidField](id:PrimitiveIntEncoder!,v:NullEncoder?)"
+    )
 
 end MirrorDerivationAuditSpec

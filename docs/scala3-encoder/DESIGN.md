@@ -450,7 +450,15 @@ Legend: ✅ matches, ✳️ matches with caveat, ➕ ProtoCatalyst has it / Spar
 | `CharEncoder(n)`    | `String`             | `CharType(n)`           | `ProtoEncoder.charEncoder(n)` | `CharType(n)`         | ✅ |
 | `VarcharEncoder(n)` | `String`             | `VarcharType(n)`        | `ProtoEncoder.varcharEncoder(n)` | `VarcharType(n)`   | ✅ |
 | `BinaryEncoder`     | `Array[Byte]`        | `BinaryType`            | `given ProtoEncoder[Array[Byte]]` | `BinaryType`      | ✅ |
-| `NullEncoder`       | `java.lang.Void`     | `NullType`              | `voidEncoder`             | `NullType`                 | ✅ |
+| `NullEncoder`       | Scala `Null`         | `NullType`              | `voidEncoder` (on `java.lang.Void`) | `NullType`       | ✳️ |
+
+`NullEncoder`'s JVM class is `java.lang.Void`, but Spark's `encoderFor` reaches it only from Scala
+`Null` (its first case) and rejects `java.lang.Void` with `ENCODER_NOT_FOUND`. Both drop-ins map
+`Null` as Spark does. The quoted form also rejects `Void`, at compile time with the same error
+class; the Mirror form and `ProtoEncoder` (`voidEncoder`) accept it, a superset. A `Null` field
+encodes but does not decode, in Spark too: the constructor takes `scala.runtime.Null$` and the
+deserializer passes `Object`. Checked against Spark 4.3.0 on 2026-11-30; the audit specs
+(`MirrorDerivationAuditSpec`, `QuotedAgnosticDerivationSpec`) pin all of it.
 
 #### Decimal family
 
@@ -555,7 +563,8 @@ Legend: ✅ matches, ✳️ matches with caveat, ➕ ProtoCatalyst has it / Spar
       `QuotedAgnosticDerivationSpec` compare the whole `AgnosticEncoder` against goldens written by
       Spark's own `encoderFor`, and `RowBytesParitySpec` compares `UnsafeRow` bytes (§5). Cells
       of the matrix still without a golden: `VariantVal`, `Geography`, `Geometry`, `Char`/`Varchar`,
-      `NullEncoder`.
+      `NullEncoder` (the last is pinned by the audit specs instead; see the note under §7.3's
+      String / binary / null table).
 - [x] Spark-coupling for `Decimal`/`CalendarInterval`/`VariantVal` (was Task #3): `ProtoEncoder`
       stays Spark-free; the drop-ins carry Spark's own encoders (§7.4 item 3).
 - [ ] Document lenient-flag design choice in the report's "Spark semantics

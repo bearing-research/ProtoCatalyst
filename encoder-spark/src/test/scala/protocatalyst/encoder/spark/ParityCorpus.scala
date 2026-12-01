@@ -130,6 +130,14 @@ case class Kw(`class`: Int)
   */
 case class DigitLed(`1st`: Int)
 
+/** Spark: `NullEncoder` for a Scala `Null` field (`encoderFor`'s first case). */
+case class NullField(id: Int, n: Null)
+
+/** Spark: runtime `ENCODER_NOT_FOUND`. `NullEncoder`'s JVM class is `java.lang.Void`, but
+  * `encoderFor` only reaches it from Scala `Null`.
+  */
+case class VoidField(id: Int, v: java.lang.Void)
+
 /** A sealed family of case objects — not a Scala 3 `enum`, so it has no `valueOf`. */
 sealed trait Suit
 case object Hearts extends Suit

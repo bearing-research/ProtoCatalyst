@@ -76,7 +76,7 @@ Compiles, but differs from Spark (silent):
 | `@SQLUserDefinedType` class | `UDTEncoder` (the UDT's `sqlType`) | a plain struct of the class's fields: wrong schema, silently (annotations are invisible to a `Mirror`) |
 | Member class of a class (notebook / test-class style) | `outerPointerGetter = Option(OuterScopes.getOuterScope(cls))` | always `None`, so deserialization cannot construct it even with the outer scope registered |
 | A field name that is not a Java identifier after `NameTransformer.encode`, e.g. `` `1st` `` | rejected | accepted (only Java keywords are caught at compile time) |
-| `java.lang.Void` | not encodable | `NullEncoder` (harmless superset) |
+| `java.lang.Void` | `ENCODER_NOT_FOUND` (only Scala `Null` reaches `NullEncoder`) | `NullEncoder` (harmless superset; B rejects it, as Spark does) |
 
 ### 1c. Everything else checks out
 All 21 Spark goldens except `ScalaEnum` and `ValueClass` match, structurally and byte for byte.

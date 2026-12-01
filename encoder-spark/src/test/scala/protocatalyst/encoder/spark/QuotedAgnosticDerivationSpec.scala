@@ -153,6 +153,19 @@ class QuotedAgnosticDerivationSpec extends FunSuite:
     )
     assert(msg.contains("ENCODER_NOT_FOUND"), msg)
     assert(msg.contains("field (class: \"List[Int]\", name: \"value\")"), msg)
+  test("java.lang.Void field → compile error (Spark: ENCODER_NOT_FOUND)"):
+    val msg = errors(typeCheckErrors("QuotedAgnosticDerivation.deriveAgnosticEncoder[VoidField]"))
+    assert(msg.contains("ENCODER_NOT_FOUND"), msg)
+    assert(msg.contains("type Void"), msg)
+  test("Scala Null field → NullEncoder (Spark's encoderFor, first case), == the Mirror form"):
+    import protocatalyst.encoder.spark.AgnosticDerivation.given
+    import protocatalyst.encoder.spark.AgnosticDerivation.deriveAgnosticEncoder as mirror
+    assertEquals(quoted[NullField], mirror[NullField])
+    // Decoding fails exactly as with Spark 4.3.0's own encoder (constructor takes `Null$`).
+    val e = intercept[RuntimeException](
+      roundTrip(quoted[NullField], NullField(1, null))
+    )
+    assert(e.getMessage.contains("EXPRESSION_DECODING_FAILED"), e.getMessage)
   test("data-carrying ADT → compile error"):
     val msg = errors(typeCheckErrors("QuotedAgnosticDerivation.deriveAgnosticEncoder[Shape]"))
     assert(msg.contains("data-carrying ADT"), msg)

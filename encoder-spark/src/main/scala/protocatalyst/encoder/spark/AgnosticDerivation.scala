@@ -212,6 +212,10 @@ object AgnosticDerivation:
 
   given AgnosticEncoder[String] = StringEncoder
   given AgnosticEncoder[Array[Byte]] = BinaryEncoder
+  // Spark maps Scala `Null` to `NullEncoder`, whose JVM class is `java.lang.Void` (hence the cast,
+  // which `encoderFor`'s own `asInstanceOf[AgnosticEncoder[T]]` also makes). `encoderFor` rejects
+  // `java.lang.Void` itself; this form accepts it, a superset.
+  given AgnosticEncoder[Null] = NullEncoder.asInstanceOf[AgnosticEncoder[Null]]
   given AgnosticEncoder[java.lang.Void] = NullEncoder
 
   given scalaDecimal: AgnosticEncoder[BigDecimal] = ScalaDecimalEncoder(DecimalType(38, 18))
