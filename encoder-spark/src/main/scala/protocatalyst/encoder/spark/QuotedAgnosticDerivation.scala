@@ -168,7 +168,7 @@ object QuotedAgnosticDerivation:
     def product(t: TypeRepr, seen: List[TypeRepr], path: List[String]): Enc =
       if seen.exists(_ =:= t) then
         abort(
-          s"[CANNOT_HAVE_CIRCULAR_REFERENCES] Cannot have circular references in class, but got the " +
+          s"[CIRCULAR_CLASS_REFERENCE] Cannot have circular references in class, but got the " +
             s"circular reference of class ${show(t)}.",
           path
         )

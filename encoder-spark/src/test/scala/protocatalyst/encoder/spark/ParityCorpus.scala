@@ -118,7 +118,7 @@ case class Timed(id: Int, at: java.time.LocalTime)
 
 // === Scala-3-side-only fixtures: Spark rejects these at run time, or has no counterpart.
 
-/** Spark: runtime `CANNOT_HAVE_CIRCULAR_REFERENCES`. */
+/** Spark: runtime `CIRCULAR_CLASS_REFERENCE`. */
 case class Tree(v: Int, kids: Seq[Tree])
 
 /** Spark: runtime `INVALID_JAVA_IDENTIFIER_AS_FIELD_NAME` (`class` is a Java keyword). */
