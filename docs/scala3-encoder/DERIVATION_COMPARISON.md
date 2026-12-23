@@ -123,7 +123,7 @@ does, and no type analysis is left.
 
 **Spark's run-time rejections at compile time, with Spark's error class and `WalkedTypePath`:**
 ```
-[CANNOT_HAVE_CIRCULAR_REFERENCES] Cannot have circular references in class, but got the circular reference of class Tree.
+[CIRCULAR_CLASS_REFERENCE] Cannot have circular references in class, but got the circular reference of class Tree.
   - root class: "Tree"
   - field (class: "Seq[Tree]", name: "kids")
   - array element class: "Tree"

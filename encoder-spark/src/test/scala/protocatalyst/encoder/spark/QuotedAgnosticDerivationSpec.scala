@@ -137,9 +137,14 @@ class QuotedAgnosticDerivationSpec extends FunSuite:
   private def errors(code: List[scala.compiletime.testing.Error]): String =
     code.map(_.message).mkString("\n")
 
+  // The macro spells these names out, so a rename in Spark would otherwise go unnoticed.
+  test("the error classes the macro names exist in this Spark version"):
+    val conditions = scala.io.Source.fromResource("error/error-conditions.json").mkString
+    List("CIRCULAR_CLASS_REFERENCE", "INVALID_JAVA_IDENTIFIER_AS_FIELD_NAME", "ENCODER_NOT_FOUND")
+      .foreach(name => assert(conditions.contains(s"\"$name\" : {"), name))
   test("circular reference → compile error naming Spark's error class and the path"):
     val msg = errors(typeCheckErrors("QuotedAgnosticDerivation.deriveAgnosticEncoder[Tree]"))
-    assert(msg.contains("CANNOT_HAVE_CIRCULAR_REFERENCES"), msg)
+    assert(msg.contains("CIRCULAR_CLASS_REFERENCE"), msg)
     assert(msg.contains("field (class: \"Seq[Tree]\", name: \"kids\")"), msg)
   test("Java-keyword field name → compile error (Spark: INVALID_JAVA_IDENTIFIER_AS_FIELD_NAME)"):
     val msg = errors(typeCheckErrors("QuotedAgnosticDerivation.deriveAgnosticEncoder[Kw]"))
