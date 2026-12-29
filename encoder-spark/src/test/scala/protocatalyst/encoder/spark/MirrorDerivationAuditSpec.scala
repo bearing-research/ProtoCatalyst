@@ -1,10 +1,11 @@
 package protocatalyst.encoder.spark
 
-import scala.compiletime.testing.{typeCheckErrors, typeChecks}
+import scala.compiletime.testing.typeCheckErrors
 
 import munit.FunSuite
-import org.apache.spark.sql.catalyst.encoders.{AgnosticEncoder, ExpressionEncoder}
+import org.apache.spark.sql.catalyst.encoders.{AgnosticEncoder, ExpressionEncoder, OuterScopes}
 import org.apache.spark.sql.catalyst.encoders.AgnosticEncoders.ProductEncoder
+import org.apache.spark.sql.types.UDTRegistration
 
 import protocatalyst.encoder.spark.AgnosticDerivation.{deriveAgnosticEncoder, given}
 import protocatalyst.encoder.spark.ParityCanonical.{canonical, golden}
@@ -14,11 +15,10 @@ import protocatalyst.encoder.spark.ParityCanonical.{canonical, golden}
   * behavior, so a change shows up as a deliberate test change. Where Spark and the Mirror form
   * still disagree, the test says how.
   *
-  * Three classes of finding:
+  * Two classes of finding:
   *   - **parity**: matches the Spark-generated golden (and round-trips through Spark's ser/deser);
   *   - **compile-time rejection of a Spark-supported type** (safe, but an API regression) — the
-  *     limits of the `Mirror`/implicit model, which `QuotedAgnosticDerivation` does not have;
-  *   - **silent divergence**: compiles, but the encoder differs from Spark's.
+  *     limits of the `Mirror`/implicit model, which `QuotedAgnosticDerivation` does not have.
   */
 class MirrorDerivationAuditSpec extends FunSuite:
 
@@ -113,24 +113,96 @@ class MirrorDerivationAuditSpec extends FunSuite:
     rejected(errs)
     assert(!errs.exists(_.message.contains("Tree")), "message unexpectedly names the type")
 
-  // --- Silent divergences (limits of the Mirror model) ---
-  test("DIVERGES: @SQLUserDefinedType class derives as a struct, not Spark's UDTEncoder"):
+  // --- Read from the runtime class, since a Mirror does not carry them ---
+  test("@SQLUserDefinedType class derives as its UDT"):
+    val enc = deriveAgnosticEncoder[Located]
+    assertEquals(canonical(enc), "Product[Located](name:StringEncoder?,at:UDT[GeoPointUDT]?)")
+    val l = Located("home", GeoPoint(1.0, 2.0))
+    assertEquals(roundTrip(enc, l), l)
+  test("member class gets its outer pointer, directly or through an object"):
+    // Not `Outer`: Spark keeps the first (weakly held) instance registered per class, and
+    // `QuotedAgnosticDerivationSpec` registers one in this JVM.
+    val outer = new MirrorOuter
+    OuterScopes.addOuterScope(outer)
+    OuterScopes.addOuterScope(outer.Nested)
+    assertEquals(roundTrip(deriveAgnosticEncoder[outer.Inner], outer.Inner(3)), outer.Inner(3))
+    val v = outer.Nested.InObject(3)
+    assertEquals(roundTrip(deriveAgnosticEncoder[outer.Nested.InObject], v), v)
+  test("nine levels of nesting derive at the default -Xmax-inlines"):
+    assert(canonical(deriveAgnosticEncoder[Level8]).contains("Level0"))
+  test("a class registered in UDTRegistration derives as its UDT, not as a struct"):
+    UDTRegistration.register(classOf[Registered].getName, classOf[RegisteredUDT].getName)
+    val enc = deriveAgnosticEncoder[HasRegistered]
+    assertEquals(canonical(enc), "Product[HasRegistered](r:UDT[RegisteredUDT]?)")
+    val v = HasRegistered(Registered(1.0, 2.0))
+    assertEquals(roundTrip(enc, v), v)
+  test("Some and None are options, as Spark treats any Option subtype"):
+    val enc = deriveAgnosticEncoder[(Some[Int], None.type)]
     assertEquals(
-      canonical(deriveAgnosticEncoder[Located]),
-      "Product[Located](name:StringEncoder?,at:Product[GeoPoint](lat:PrimitiveDoubleEncoder!," +
-        "lon:PrimitiveDoubleEncoder!)?)"
+      canonical(enc),
+      "Product[scala.Tuple2](_1:Option[PrimitiveIntEncoder]?,_2:Option[NullEncoder]?)"
     )
-  test("DIVERGES: member class gets outerPointerGetter = None (Spark sets it)"):
-    val outer = new Outer
-    assert(
-      deriveAgnosticEncoder[outer.Inner].asInstanceOf[ProductEncoder[?]].outerPointerGetter.isEmpty
-    )
-  test("DIVERGES: a digit-led field name (`1st`) compiles (Spark rejects it)"):
-    assert(typeChecks("AgnosticDerivation.deriveAgnosticEncoder[DigitLed]"))
-  test("DIVERGES: a java.lang.Void field compiles to NullEncoder (Spark: ENCODER_NOT_FOUND)"):
+    assertEquals(roundTrip(enc, (Some(1), None)), (Some(1), None))
+  test("wide classes derive at the default -Xmax-inlines and under the JVM's method size limit"):
+    def fields(e: AgnosticEncoder[?]) = e.asInstanceOf[ProductEncoder[?]].fields
     assertEquals(
-      canonical(deriveAgnosticEncoder[VoidField]),
-      "Product[VoidField](id:PrimitiveIntEncoder!,v:NullEncoder?)"
+      fields(deriveAgnosticEncoder[Wide254]).map(_.name),
+      List.tabulate(254)(i => s"f$i")
     )
+    assertEquals(fields(deriveAgnosticEncoder[Wide40]).map(_.name), List.tabulate(40)(i => s"f$i"))
+    assertEquals(
+      fields(deriveAgnosticEncoder[WideNested]).map(_.name),
+      List.tabulate(20)(i => s"n$i")
+    )
+    val v = Wide40(
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None
+    )
+    assertEquals(roundTrip(deriveAgnosticEncoder[Wide40], v), v)
+
+  // --- More of Spark's run-time rejections, at compile time ---
+  test("digit-led field name (`1st`): compile error with Spark's error class"):
+    val errs = typeCheckErrors("AgnosticDerivation.deriveAgnosticEncoder[DigitLed]")
+    assert(errs.exists(_.message.contains("[INVALID_JAVA_IDENTIFIER_AS_FIELD_NAME]")), errs)
+  test("java.lang.Void field: rejected (Spark: ENCODER_NOT_FOUND)"):
+    rejected(typeCheckErrors("AgnosticDerivation.deriveAgnosticEncoder[VoidField]"))
 
 end MirrorDerivationAuditSpec

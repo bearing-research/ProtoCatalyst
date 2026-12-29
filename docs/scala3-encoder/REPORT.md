@@ -969,8 +969,8 @@ per-user cross-version workarounds disappear one user at a time.
 ## §11b. Concrete mapping: one file upstream
 
 **The artifact upstream takes is a single self-contained file**, and it exists in two forms in
-`encoder-spark`: `AgnosticDerivation.scala` (`Mirror`/`inline`, ~200 code lines) and
-`QuotedAgnosticDerivation.scala` (`scala.quoted`, ~285 code lines).
+`encoder-spark`: `AgnosticDerivation.scala` (`Mirror`/`inline`, ~280 code lines) and
+`QuotedAgnosticDerivation.scala` (`scala.quoted`, ~355 code lines).
 Each one's entire dependency surface is Spark's own `AgnosticEncoder` model plus the Scala/JDK
 standard library (`scala.compiletime`/`deriving.Mirror` or `scala.quoted`, and `reflect.ClassTag`).
 Neither contains **any ProtoCatalyst types** — no `ProtoEncoder`, no `ProtoType`, no bridge. Rename
@@ -1052,14 +1052,16 @@ byte goldens; 22 and 24 since `LocalTime` joined) found gaps in the `Mirror` for
   Java enums, Java-keyword field names (now a compile error with Spark's error class), and a decode
   failure on sealed families of case objects. Enums and case objects now decode through a generated
   value table, with no reflection at all.
-- **Limits of the model, still open:** `scala.Enumeration` and value-class fields are rejected at
-  compile time; `@SQLUserDefinedType` classes silently derive as structs; member classes get no
-  outer pointer; digit-led field names are accepted; and a recursive type is rejected with a generic
-  message. A `Mirror` cannot see annotations, type prefixes or value-class underlying fields, so
-  these need a type walk.
+- **Fixed later (2026-12-29):** case classes that are UDTs, outer pointers of member classes,
+  digit-led field names, and the width limit (about 28 fields at the default `-Xmax-inlines`).
+- **Limits of the model, still open:** `scala.Enumeration`, value classes and UDTs that are not case
+  classes (MLlib's `Vector`) are rejected at compile time, and a recursive type is rejected with a
+  generic message. A `Mirror` cannot see type prefixes or value-class underlying fields, so these
+  need a type walk.
 - **The quoted form** matches all 22 structural and all 24 byte goldens, round-trips through Spark's
   real ser/deser, and reports Spark's own run-time rejections at compile time with the walked type
-  path.
+  path. A later review fixed value classes held as type arguments, MLlib vectors, and the JVM method
+  size limit on wide nested types ([DERIVATION_COMPARISON §1b](DERIVATION_COMPARISON.md)).
 
 Benchmarks on the cited pod (RunPod `cpu5c`, EPYC 4564P; Spark 4.3.0, Scala 3.9.0), single-threaded
 `Lineitem`: Spark 4,767 ops/s, Mirror 11.5 M (2,410×), quoted 18.4 M (3,850×). The quoted form is

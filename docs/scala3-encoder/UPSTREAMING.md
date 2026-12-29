@@ -131,12 +131,12 @@ conventions for a Scala-3 build are Spark's to decide; everything else is concre
   | | `scala.quoted` | `Mirror`/`inline` |
   |---|---|---|
   | File | [`QuotedAgnosticDerivation.scala`](../../encoder-spark/src/main/scala/protocatalyst/encoder/spark/QuotedAgnosticDerivation.scala) | [`AgnosticDerivation.scala`](../../encoder-spark/src/main/scala/protocatalyst/encoder/spark/AgnosticDerivation.scala) |
-  | Code lines | ~285 | ~200 |
+  | Code lines | ~355 | ~280 |
   | Imports beyond Spark's encoder model | `scala.quoted`, `reflect.{ClassTag, NameTransformer}`, `javax.lang.model.SourceVersion` (as Spark uses) | `scala.compiletime`, `deriving.Mirror`, `reflect.ClassTag` |
   | Entry point | `inline def deriveAgnosticEncoder[T]: AgnosticEncoder[T]` | `inline def deriveAgnosticEncoder[T](using Mirror.Of[T]): AgnosticEncoder[T]`, plus `import AgnosticDerivation.given` |
 
   Both emit the same `AgnosticEncoder` wherever both derive; the quoted form also covers shapes the
-  `Mirror` model cannot (UDTs, `scala.Enumeration`, value-class fields) and raises Spark's own errors
+  `Mirror` model cannot (`scala.Enumeration`, value classes, MLlib vectors) and raises Spark's own errors
   at compile time. [DERIVATION_COMPARISON.md](DERIVATION_COMPARISON.md) §4 recommends the quoted form;
   which one to propose is still open. The steps below are the same for either. Dependency surface:
   Spark's own encoder model (`AgnosticEncoder`, `AgnosticEncoders.*`, `Codec`, Spark types) plus the
@@ -278,7 +278,7 @@ exactly how `Dataset[T]` uses an encoder: `ExpressionEncoder(enc).resolveAndBind
 
 | Change | Spark module | Size |
 |---|---|---|
-| Add `QuotedAgnosticDerivation.scala` or `AgnosticDerivation.scala` (rename package only) | `sql-api` | one file (~285 or ~200 code lines) |
+| Add `QuotedAgnosticDerivation.scala` or `AgnosticDerivation.scala` (rename package only) | `sql-api` | one file (~355 or ~280 code lines) |
 | Wire `ExpressionEncoder.apply[T]()` → `deriveAgnosticEncoder[T]` (Scala 3) | `catalyst` | a few lines |
 | ~~De-reflect `ScalaReflection` (#25896)~~ — **upstream: [SPARK-57548]** | `sql-api` | 2 lines, already landed on master |
 | Drop the `~16` `TypeTag` bounds (forced by Scala 3) | `sql-api` / `catalyst` / `sql-core` | enumerable |

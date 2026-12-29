@@ -2,6 +2,7 @@ package protocatalyst.encoder.spark
 
 import javax.lang.model.SourceVersion
 
+import scala.collection.mutable.ListBuffer
 import scala.quoted.*
 import scala.reflect.{ClassTag, NameTransformer}
 
@@ -128,6 +129,14 @@ object QuotedAgnosticDerivation:
     def firstMatch(t: TypeRepr, table: List[(TypeRepr, Enc)]): Option[Enc] =
       table.collectFirst { case (leaf, enc) if t <:< leaf => enc }
 
+    // One local method per distinct product type below the root, plus one per further
+    // `fieldsPerMethod` fields of a wide product. A single expression for the whole tree would hit
+    // the JVM's 64 KB method limit on wide or nested types, and would repeat a type's code at every
+    // place the type occurs.
+    val methods = ListBuffer.empty[Statement]
+    val productMethods = ListBuffer.empty[(TypeRepr, Symbol)]
+    val fieldsPerMethod = 32
+
     /** Spark's `createIterableEncoder`: the runtime class is the type's own class when its
       * companion has a `newBuilder`, else the `fallback` (`scala.collection.Seq` / `Set`).
       */
@@ -160,10 +169,20 @@ object QuotedAgnosticDerivation:
       any('{ namedValuesEncoder(${ classTagExpr(t) }, $names.toArray, () => $valuesArr) })
 
     def isValueClass(t: TypeRepr): Boolean =
-      val s = t.typeSymbol
+      val s = t.dealias.typeSymbol
       s.isClassDef && t.derivesFrom(defn.AnyValClass) && !defn.ScalaPrimitiveValueClasses.contains(
         s
       )
+
+    def localMethod[X: Type](name: String, body: Expr[X]): Symbol =
+      val m = Symbol.newMethod(
+        Symbol.spliceOwner,
+        s"$name${methods.size}",
+        MethodType(Nil)(_ => Nil, _ => TypeRepr.of[X])
+      )
+      methods += DefDef(m, _ => Some(body.asTerm.changeOwner(m)))
+      m
+    def call[X: Type](m: Symbol): Expr[X] = Ref(m).appliedToNone.asExprOf[X]
 
     def product(t: TypeRepr, seen: List[TypeRepr], path: List[String]): Enc =
       if seen.exists(_ =:= t) then
@@ -172,54 +191,119 @@ object QuotedAgnosticDerivation:
             s"circular reference of class ${show(t)}.",
           path
         )
+      if seen.isEmpty then productTree(t, seen, path)
+      else
+        val m = productMethods.collectFirst { case (p, m) if p =:= t => m }.getOrElse {
+          val m = localMethod("productEncoder", productTree(t, seen, path))
+          productMethods += t -> m
+          m
+        }
+        call[AgnosticEncoder[Any]](m)
+
+    /** Spark's `getConstructorParameters`: name, declared type (type parameters not substituted)
+      * and actual type of every primary-constructor parameter, over all parameter lists.
+      */
+    def constructorParams(t: TypeRepr, path: List[String]): List[(String, TypeRepr, TypeRepr)] =
       val sym = t.typeSymbol
-      if !sym.isClassDef || sym.flags.is(Flags.Trait) || sym.flags.is(Flags.Abstract) then
-        abort(s"Cannot find a constructor for ${show(t)}: it is abstract.", path)
-      val params = sym.primaryConstructor.paramSymss.dropWhile(_.headOption.exists(_.isType)) match
-        case first :: _ => first
-        case Nil        => Nil
-      val fields: List[Expr[EncoderField]] = params.map { p =>
-        val name = p.name
-        if SourceVersion.isKeyword(name) || !SourceVersion.isIdentifier(
-            NameTransformer.encode(name)
-          )
-        then
+      if !sym.isClassDef then abort(s"Cannot find a constructor for ${show(t)}.", path)
+      else if sym.flags.is(Flags.Trait) then companionApplyParams(t, path)
+      else
+        sym.primaryConstructor.paramSymss.filterNot(_.headOption.exists(_.isType)).flatten.map {
+          p =>
+            val accessor = sym.fieldMember(p.name)
+            val member = if accessor.isNoSymbol then p else accessor
+            (p.name, sym.typeRef.memberType(member).widenByName, t.memberType(member).widenByName)
+        }
+
+    /** Spark's `getCompanionConstructor`: a trait is built by its companion's `apply`. */
+    def companionApplyParams(
+        t: TypeRepr,
+        path: List[String]
+    ): List[(String, TypeRepr, TypeRepr)] =
+      val companion = t.typeSymbol.companionModule
+      val applies = if companion.isNoSymbol then Nil else companion.methodMember("apply")
+      def params(m: TypeRepr): List[(String, TypeRepr)] = m match
+        case MethodType(names, types, res) => names.zip(types) ++ params(res)
+        case _                             => Nil
+      applies match
+        case List(m) =>
+          companion.termRef.memberType(m) match
+            case mt: MethodType => params(mt).map((n, p) => (n, p, p))
+            case _ => abort(s"Cannot find a constructor for ${show(t)}: `apply` is generic.", path)
+        case _ =>
           abort(
-            s"[INVALID_JAVA_IDENTIFIER_AS_FIELD_NAME] `$name` is not a valid identifier of Java and " +
-              "cannot be used as field name.",
+            s"Cannot find a constructor for ${show(t)}: it is a trait, and its companion does not " +
+              "have exactly one `apply`.",
             path
           )
-        val accessor = sym.fieldMember(name)
-        val declT = t.memberType(if accessor.isNoSymbol then p else accessor).widenByName.dealias
-        // Spark's getConstructorParameters: a field whose type is a value class (`extends AnyVal`)
-        // is replaced by the value class's underlying field type (its erased representation).
-        val fieldT =
-          if isValueClass(declT) then
-            val vSym = declT.typeSymbol
-            val under = vSym.primaryConstructor.paramSymss.dropWhile(_.headOption.exists(_.isType))
-            declT.memberType(vSym.fieldMember(under.head.head.name))
-          else declT
-        val child =
-          walk(fieldT, t :: seen, s"field (class: \"${show(fieldT)}\", name: \"$name\")" :: path)
-        '{ val e = $child; EncoderField(${ Expr(name) }, e, e.nullable, Metadata.empty) }
+
+    def productTree(t: TypeRepr, seen: List[TypeRepr], path: List[String]): Enc =
+      val sym = t.typeSymbol
+      val fields: List[Expr[EncoderField]] = constructorParams(t, path).map {
+        case (name, declared, actual) =>
+          if SourceVersion.isKeyword(name) || !SourceVersion.isIdentifier(
+              NameTransformer.encode(name)
+            )
+          then
+            abort(
+              s"[INVALID_JAVA_IDENTIFIER_AS_FIELD_NAME] `$name` is not a valid identifier of Java " +
+                "and cannot be used as field name.",
+              path
+            )
+          // Spark's getConstructorParameters: a field *declared* as a value class (`extends AnyVal`)
+          // is replaced by the value class's underlying field type (its erased representation). A
+          // field declared as a type parameter (`_2` of `(Int, Meters)`) holds the boxed value
+          // class, which encodes as a product.
+          val fieldT =
+            if isValueClass(declared) then
+              val valueT = actual.dealias
+              val vSym = valueT.typeSymbol
+              val under =
+                vSym.primaryConstructor.paramSymss.dropWhile(_.headOption.exists(_.isType))
+              valueT.memberType(vSym.fieldMember(under.head.head.name))
+            else actual.dealias
+          val child =
+            walk(fieldT, t :: seen, s"field (class: \"${show(fieldT)}\", name: \"$name\")" :: path)
+          '{ val e = $child; EncoderField(${ Expr(name) }, e, e.nullable, Metadata.empty) }
       }
       val cls = classOfExpr(t)
       // Spark computes `Option(OuterScopes.getOuterScope(cls))` at run time; it is non-null only for
-      // a member class of a (non-module) class, which is known statically.
-      val owner = sym.maybeOwner
+      // a member class of a class (directly, or through objects), which is known statically.
+      def insideClass(s: Symbol): Boolean =
+        val owner = s.maybeOwner
+        owner.isClassDef && (!owner.flags.is(Flags.Module) || insideClass(owner))
       val outer: Expr[Option[() => AnyRef]] =
-        if owner.isClassDef && !owner.flags.is(Flags.Module) then
-          '{ Option(OuterScopes.getOuterScope($cls)) }
-        else '{ None }
+        if insideClass(sym) then '{ Option(OuterScopes.getOuterScope($cls)) } else '{ None }
       // Cons cells directly (as the Mirror form does), not `List(…)` — that allocates a varargs array.
-      val fieldList =
-        fields.foldRight('{ Nil }: Expr[List[EncoderField]])((f, acc) => '{ $f :: $acc })
-      any('{ ProductEncoder(ClassTag[Any]($cls), $fieldList, $outer) })
+      def cons(fs: List[Expr[EncoderField]], tail: Expr[List[EncoderField]]) =
+        fs.foldRight(tail)((f, acc) => '{ $f :: $acc })
+      val chunks = fields.grouped(fieldsPerMethod).toList
+      val fieldList = chunks match
+        case Nil           => '{ Nil }
+        case first :: more =>
+          val rest = more.foldRight('{ Nil }: Expr[List[EncoderField]]) { (fs, tail) =>
+            call[List[EncoderField]](localMethod("fields", cons(fs, tail)))
+          }
+          cons(first, rest)
+      any('{
+        productOrRegisteredUdt(
+          ${ Expr(sparkName(sym)) },
+          ProductEncoder(ClassTag[Any]($cls), $fieldList, $outer)
+        )
+      })
+
+    /** The canonical name Spark keys `UDTRegistration` by: no `$` after an enclosing object. */
+    def sparkName(s: Symbol): String = s.fullName.replace("$.", ".")
+
+    def isSparkType(s: Symbol): Boolean = s.fullName.startsWith("org.apache.spark.")
+    def registered(s: Symbol): Enc = any('{ registeredUdtEncoder(${ Expr(sparkName(s)) }) })
 
     def walk(t0: TypeRepr, seen: List[TypeRepr], path: List[String]): Enc =
       val t = t0.widenTermRefByName.dealias
       val sym = t.typeSymbol
-      if t =:= TypeRepr.of[Nothing] then
+      // An inferred root `Nothing` is a missing type argument. Below the root (`Option[Nothing]`,
+      // the type of `None`), Spark's first case gives `NullEncoder`.
+      if t =:= TypeRepr.of[Nothing] && path.sizeIs == 1 then
         abort("Cannot derive an AgnosticEncoder for Nothing.", path)
       // Spark: "this must be the first case" — everything is a subtype of Null's supertypes.
       else if is[Null](t) then any('{ NullEncoder })
@@ -267,6 +351,7 @@ object QuotedAgnosticDerivation:
               val cases = sym.children
               val singleton = (c: Symbol) => c.isTerm || c.flags.is(Flags.Module)
               if cases.nonEmpty && cases.forall(singleton) then enumLike(t, cases)
+              else if isSparkType(sym) then registered(sym) // MLlib's Vector and Matrix are sealed
               else
                 abort(
                   s"Cannot derive an AgnosticEncoder for the data-carrying ADT ${show(t)}: Spark's " +
@@ -276,8 +361,7 @@ object QuotedAgnosticDerivation:
             else if is[Product](t) || is[DefinedByConstructorParams](t) then product(t, seen, path)
             // Spark consults UDTRegistration for any unmatched type. Its registry holds Spark's own
             // types (MLlib Vector/Matrix), resolvable only at run time; user types fail here instead.
-            else if sym.fullName.startsWith("org.apache.spark.") then
-              any('{ registeredUdtEncoder(${ Expr(sym.fullName) }) })
+            else if isSparkType(sym) then registered(sym)
             else
               abort(
                 s"[ENCODER_NOT_FOUND] Not found an encoder of the type ${show(t)} to Spark SQL internal " +
@@ -288,7 +372,9 @@ object QuotedAgnosticDerivation:
 
     val root = TypeRepr.of[T]
     val enc = walk(root, Nil, List(s"root class: \"${show(root)}\""))
-    '{ $enc.asInstanceOf[AgnosticEncoder[T]] }
+    val result = '{ $enc.asInstanceOf[AgnosticEncoder[T]] }
+    if methods.isEmpty then result
+    else Block(methods.toList, result.asTerm).asExprOf[AgnosticEncoder[T]]
   end deriveImpl
 
   // === Run-time support called by the generated code. Public only because macro expansions are
@@ -351,6 +437,15 @@ object QuotedAgnosticDerivation:
       .asInstanceOf[UserDefinedType[Any]]
     val udtClass = udt.userClass.getAnnotation(classOf[SQLUserDefinedType]).udt()
     UDTEncoder(udt, udtClass)
+
+  /** Spark consults `UDTRegistration` before it treats a type as a product, and the registry can
+    * change at run time, so this is the one check left to the call.
+    */
+  def productOrRegisteredUdt(
+      className: String,
+      product: AgnosticEncoder[Any]
+  ): AgnosticEncoder[Any] =
+    if UDTRegistration.exists(className) then registeredUdtEncoder(className) else product
 
   def registeredUdtEncoder(className: String): AgnosticEncoder[Any] =
     UDTRegistration.getUDTFor(className) match

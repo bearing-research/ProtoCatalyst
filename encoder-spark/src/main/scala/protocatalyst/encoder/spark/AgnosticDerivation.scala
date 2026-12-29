@@ -1,13 +1,25 @@
 package protocatalyst.encoder.spark
 
+import java.lang.reflect.Modifier
+
 import scala.compiletime.*
+import scala.compiletime.ops.string.Matches
 import scala.deriving.Mirror
 import scala.reflect.{ClassTag, classTag}
 
 import org.apache.spark.sql.Row
-import org.apache.spark.sql.catalyst.encoders.{AgnosticEncoder, Codec}
+import org.apache.spark.sql.catalyst.encoders.{AgnosticEncoder, Codec, OuterScopes}
 import org.apache.spark.sql.catalyst.encoders.AgnosticEncoders.*
-import org.apache.spark.sql.types.{Decimal, DecimalType, Geography, Geometry, Metadata}
+import org.apache.spark.sql.types.{
+  Decimal,
+  DecimalType,
+  Geography,
+  Geometry,
+  Metadata,
+  SQLUserDefinedType,
+  UDTRegistration,
+  UserDefinedType
+}
 import org.apache.spark.unsafe.types.{CalendarInterval, VariantVal}
 
 /** Single-pass compile-time derivation of Spark's `AgnosticEncoder[T]`, directly from a Scala 3
@@ -30,12 +42,11 @@ import org.apache.spark.unsafe.types.{CalendarInterval, VariantVal}
   * It produces structurally identical `AgnosticEncoder`s to Spark's reflective `encoderFor`;
   * `AgnosticDerivationSpec` and `MirrorDerivationAuditSpec` assert that against the Spark-generated
   * goldens. Two of Spark's run-time rejections move to **compile time**
-  * (`scala.compiletime.error`): a data-carrying ADT, and a field named with a Java keyword.
+  * (`scala.compiletime.error`): a data-carrying ADT, and a field name Java does not allow.
   *
   * Limits of the `Mirror`/implicit model (`DERIVATION_COMPARISON.md` §1; `QuotedAgnosticDerivation`
-  * has none of them): `@SQLUserDefinedType` annotations and `UDTRegistration`, `scala.Enumeration`
-  * values, value-class fields, the inner-class outer pointer, and a named error for a recursive
-  * type are out of reach without a type walk.
+  * has none of them): `scala.Enumeration` values, value classes, UDTs that are not case classes,
+  * and a named error for a recursive type are out of reach without a type walk.
   *
   * To upstream this form: take this one file. Change only its `package` line to
   * `org.apache.spark.sql.catalyst.encoders` and follow `docs/scala3-encoder/UPSTREAMING.md`. There
@@ -61,8 +72,8 @@ object AgnosticDerivation:
   private inline def summonAgnostic[T]: AgnosticEncoder[T] =
     summonFrom {
       case enc: AgnosticEncoder[T] => enc
-      case _: Mirror.ProductOf[T]  => deriveAgnosticEncoder[T]
-      case _: Mirror.SumOf[T]      => deriveAgnosticEncoder[T]
+      case p: Mirror.ProductOf[T]  => deriveProduct[T](p, summonInline[ClassTag[T]])
+      case s: Mirror.SumOf[T]      => deriveSum[T](s, summonInline[ClassTag[T]])
       case _                       =>
         error(
           "Cannot find or derive an AgnosticEncoder for this type. Supported: primitives (boxed and " +
@@ -77,27 +88,103 @@ object AgnosticDerivation:
 
   // === Product (case class / tuple) ===
 
+  // Each product's fields, and each further 16 fields of a wide one, are built in a local method
+  // of their own: expanded in place, a wide or nested type would hit the JVM's 64 KB method limit.
   private inline def deriveProduct[T](m: Mirror.ProductOf[T], ct: ClassTag[T]): AgnosticEncoder[T] =
-    ProductEncoder(ct, deriveFields[m.MirroredElemTypes, m.MirroredElemLabels], None)
+    def fields(): List[EncoderField] = deriveFields[m.MirroredElemTypes, m.MirroredElemLabels]
+    product(ct, fields())
 
+  /** The product node, with the two facts a `Mirror` does not carry read from the runtime class, as
+    * Spark's `encoderFor` reads them: a UDT (`@SQLUserDefinedType`, or registered in
+    * `UDTRegistration`) replaces the struct, and a member class of a class gets its outer pointer.
+    */
+  private def product[T](ct: ClassTag[T], fields: List[EncoderField]): AgnosticEncoder[T] =
+    val cls = ct.runtimeClass
+    val facts = classFacts.get(cls)
+    val enc =
+      if facts.annotatedUdt != null then
+        val udt = newUdt(facts.annotatedUdt)
+        UDTEncoder(udt, udt.userClass.getAnnotation(classOf[SQLUserDefinedType]).udt())
+      else if UDTRegistration.exists(facts.sparkName) then
+        val udt = newUdt(UDTRegistration.getUDTFor(facts.sparkName).get)
+        UDTEncoder(udt, udt.getClass)
+      else
+        val outer = if facts.hasOuter then Option(OuterScopes.getOuterScope(cls)) else None
+        ProductEncoder(ct, fields, outer)
+    enc.asInstanceOf[AgnosticEncoder[T]]
+
+  private def newUdt(cls: Class[?]): UserDefinedType[Any] =
+    cls.getConstructor().newInstance().asInstanceOf[UserDefinedType[Any]]
+
+  /** What `product` asks of a class. None of it can change, so each class is inspected once. */
+  private final class ClassFacts(cls: Class[?]):
+    /** The canonical name Spark keys `UDTRegistration` by: no `$` for an enclosing object. */
+    val sparkName: String = cls.getName.replace("$", ".").replace("..", ".")
+    val annotatedUdt: Class[?] | Null =
+      val annotation = cls.getAnnotation(classOf[SQLUserDefinedType])
+      if annotation == null then null else annotation.udt()
+    val hasOuter: Boolean = cls.isMemberClass && !Modifier.isStatic(cls.getModifiers)
+
+  private val classFacts: ClassValue[ClassFacts] = new ClassValue[ClassFacts]:
+    override def computeValue(cls: Class[?]): ClassFacts = ClassFacts(cls)
+
+  // Fields are taken 16, then 4 at a time, then the rest at once. One at a time, every field would
+  // be one more nested inline expansion, and a class of about 29 fields would exceed the compiler's
+  // default `-Xmax-inlines` of 32.
   private inline def deriveFields[Types <: Tuple, Labels <: Tuple]: List[EncoderField] =
     inline (erasedValue[Types], erasedValue[Labels]) match
-      case (_: EmptyTuple, _: EmptyTuple) => Nil
-      case (_: (t *: ts), _: (l *: ls))   =>
-        checkFieldName[l]
-        val child = summonAgnostic[t]
-        // Field nullability is Spark's authoritative rule — `EncoderField(name, enc, enc.nullable)`,
-        // where `enc.nullable = !isPrimitive` — taken from the lowered child, not a separate flag.
-        EncoderField(constValue[l].toString, child, child.nullable, Metadata.empty) ::
+      case (
+            _: (t0 *: t1 *: t2 *: t3 *: t4 *: t5 *: t6 *: t7 *: t8 *: t9 *: t10 *: t11 *: t12 *:
+              t13 *: t14 *: t15 *: ts),
+            _: (l0 *: l1 *: l2 *: l3 *: l4 *: l5 *: l6 *: l7 *: l8 *: l9 *: l10 *: l11 *: l12 *:
+              l13 *: l14 *: l15 *: ls)
+          ) =>
+        def more(): List[EncoderField] = deriveFields[ts, ls]
+        encoderField(fieldName[l0], summonAgnostic[t0]) ::
+          encoderField(fieldName[l1], summonAgnostic[t1]) ::
+          encoderField(fieldName[l2], summonAgnostic[t2]) ::
+          encoderField(fieldName[l3], summonAgnostic[t3]) ::
+          encoderField(fieldName[l4], summonAgnostic[t4]) ::
+          encoderField(fieldName[l5], summonAgnostic[t5]) ::
+          encoderField(fieldName[l6], summonAgnostic[t6]) ::
+          encoderField(fieldName[l7], summonAgnostic[t7]) ::
+          encoderField(fieldName[l8], summonAgnostic[t8]) ::
+          encoderField(fieldName[l9], summonAgnostic[t9]) ::
+          encoderField(fieldName[l10], summonAgnostic[t10]) ::
+          encoderField(fieldName[l11], summonAgnostic[t11]) ::
+          encoderField(fieldName[l12], summonAgnostic[t12]) ::
+          encoderField(fieldName[l13], summonAgnostic[t13]) ::
+          encoderField(fieldName[l14], summonAgnostic[t14]) ::
+          encoderField(fieldName[l15], summonAgnostic[t15]) ::
+          more()
+      case (_: (t0 *: t1 *: t2 *: t3 *: ts), _: (l0 *: l1 *: l2 *: l3 *: ls)) =>
+        encoderField(fieldName[l0], summonAgnostic[t0]) ::
+          encoderField(fieldName[l1], summonAgnostic[t1]) ::
+          encoderField(fieldName[l2], summonAgnostic[t2]) ::
+          encoderField(fieldName[l3], summonAgnostic[t3]) ::
           deriveFields[ts, ls]
+      case (_: (t0 *: t1 *: t2 *: EmptyTuple), _: (l0 *: l1 *: l2 *: EmptyTuple)) =>
+        encoderField(fieldName[l0], summonAgnostic[t0]) ::
+          encoderField(fieldName[l1], summonAgnostic[t1]) ::
+          encoderField(fieldName[l2], summonAgnostic[t2]) :: Nil
+      case (_: (t0 *: t1 *: EmptyTuple), _: (l0 *: l1 *: EmptyTuple)) =>
+        encoderField(fieldName[l0], summonAgnostic[t0]) ::
+          encoderField(fieldName[l1], summonAgnostic[t1]) :: Nil
+      case (_: (t0 *: EmptyTuple), _: (l0 *: EmptyTuple)) =>
+        encoderField(fieldName[l0], summonAgnostic[t0]) :: Nil
+      case (_: EmptyTuple, _: EmptyTuple) => Nil
 
-  /** Spark rejects a field whose name is a Java keyword (`SourceVersion.isKeyword`; its error
-    * `INVALID_JAVA_IDENTIFIER_AS_FIELD_NAME`), at run time. The label is a compile-time constant,
-    * so the keyword half of that check runs here, at compile time. (Spark's other half — a name
-    * that is not a Java identifier even after `NameTransformer.encode`, i.e. one starting with a
-    * digit — needs a character test that an `inline match` on the label cannot express.)
+  // Field nullability is Spark's authoritative rule — `EncoderField(name, enc, enc.nullable)`,
+  // where `enc.nullable = !isPrimitive` — taken from the lowered child, not a separate flag.
+  private def encoderField(name: String, enc: AgnosticEncoder[?]): EncoderField =
+    EncoderField(name, enc, enc.nullable, Metadata.empty)
+
+  /** Spark's field-name check (`SourceVersion.isKeyword`, and `isIdentifier` after
+    * `NameTransformer.encode`; its error `INVALID_JAVA_IDENTIFIER_AS_FIELD_NAME`), moved from run
+    * time to compile time. `encode` escapes every character that cannot occur in a Java identifier,
+    * so the only name it leaves invalid is one whose first character cannot *start* one (`1st`).
     */
-  private inline def checkFieldName[L]: Unit =
+  private inline def fieldName[L]: String =
     inline constValue[L] match
       case "abstract" | "assert" | "boolean" | "break" | "byte" | "case" | "catch" | "char" |
           "class" | "const" | "continue" | "default" | "do" | "double" | "else" | "enum" |
@@ -110,7 +197,16 @@ object AgnosticDerivation:
           "[INVALID_JAVA_IDENTIFIER_AS_FIELD_NAME] " + codeOf(constValue[L]) +
             " is not a valid identifier of Java and cannot be used as field name."
         )
-      case _ => ()
+      case _ =>
+        inline if constValue[Matches[L & String, NotIdentifierStart]] then
+          error(
+            "[INVALID_JAVA_IDENTIFIER_AS_FIELD_NAME] " + codeOf(constValue[L]) +
+              " is not a valid identifier of Java and cannot be used as field name."
+          )
+        else constValue[L & String]
+
+  private type NotIdentifierStart =
+    "(?s)[\\p{javaJavaIdentifierPart}&&[^\\p{javaJavaIdentifierStart}]].*"
 
   // === Sum (Scala 3 enum / sealed trait) ===
 
@@ -213,10 +309,9 @@ object AgnosticDerivation:
   given AgnosticEncoder[String] = StringEncoder
   given AgnosticEncoder[Array[Byte]] = BinaryEncoder
   // Spark maps Scala `Null` to `NullEncoder`, whose JVM class is `java.lang.Void` (hence the cast,
-  // which `encoderFor`'s own `asInstanceOf[AgnosticEncoder[T]]` also makes). `encoderFor` rejects
-  // `java.lang.Void` itself; this form accepts it, a superset.
+  // which `encoderFor`'s own `asInstanceOf[AgnosticEncoder[T]]` also makes). A `java.lang.Void`
+  // field has no encoder, as in Spark.
   given AgnosticEncoder[Null] = NullEncoder.asInstanceOf[AgnosticEncoder[Null]]
-  given AgnosticEncoder[java.lang.Void] = NullEncoder
 
   given scalaDecimal: AgnosticEncoder[BigDecimal] = ScalaDecimalEncoder(DecimalType(38, 18))
   given AgnosticEncoder[BigInt] = ScalaBigIntEncoder
@@ -285,6 +380,12 @@ object AgnosticDerivation:
 
   inline given optionAgnostic[T]: AgnosticEncoder[Option[T]] =
     OptionEncoder(summonAgnostic[T])
+  // Spark dispatches on any `Option` subtype. Without these, `Some` and `None` would derive from
+  // their own `Mirror`s, as structs.
+  inline given someAgnostic[T]: AgnosticEncoder[Some[T]] =
+    OptionEncoder(summonAgnostic[T]).asInstanceOf[AgnosticEncoder[Some[T]]]
+  given AgnosticEncoder[None.type] =
+    OptionEncoder(NullEncoder).asInstanceOf[AgnosticEncoder[None.type]]
 
   // Spark dispatches on *any* `scala.collection.Seq`/`Set` subtype (`List`, `IndexedSeq`,
   // `ArrayBuffer`, `ListSet`, …) and on any immutable `Map` subtype, with the type's own runtime

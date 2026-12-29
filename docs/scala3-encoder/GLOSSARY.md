@@ -169,7 +169,7 @@ does too.
 Only the quoted form does too.
 
 **UDT (user-defined type).** A class with its own Spark encoding, attached with
-`@SQLUserDefinedType` or registered in `UDTRegistration`. Only the quoted form handles UDTs.
+`@SQLUserDefinedType` or registered in `UDTRegistration`. The `Mirror` form handles only UDTs that are case classes.
 
 ## Benchmarks
 
