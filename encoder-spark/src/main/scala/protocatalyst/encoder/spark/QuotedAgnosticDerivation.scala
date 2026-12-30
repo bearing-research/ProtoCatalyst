@@ -285,15 +285,23 @@ object QuotedAgnosticDerivation:
             call[List[EncoderField]](localMethod("fields", cons(fs, tail)))
           }
           cons(first, rest)
+      // Spark consults `UDTRegistration` before it treats a type as a product. The registry can change
+      // at run time, so this check is left to the generated code, ahead of building any field.
+      val name = Expr(sparkName(sym))
       any('{
-        productOrRegisteredUdt(
-          ${ Expr(sparkName(sym)) },
-          ProductEncoder(ClassTag[Any]($cls), $fieldList, $outer)
-        )
+        if UDTRegistration.exists($name) then registeredUdtEncoder($name)
+        else ProductEncoder(ClassTag[Any]($cls), $fieldList, $outer)
       })
 
-    /** The canonical name Spark keys `UDTRegistration` by: no `$` after an enclosing object. */
-    def sparkName(s: Symbol): String = s.fullName.replace("$.", ".")
+    /** The name Spark keys `UDTRegistration` by: Scala's full name, each part encoded as in the
+      * class file (`A$plusB`), with no `$` after an enclosing object.
+      */
+    def sparkName(s: Symbol): String =
+      val simple = if s.flags.is(Flags.Module) then s.name.stripSuffix("$") else s.name
+      val owner = s.maybeOwner
+      val encoded = NameTransformer.encode(simple)
+      if owner.isNoSymbol || owner == defn.RootClass then encoded
+      else sparkName(owner) + "." + encoded
 
     def isSparkType(s: Symbol): Boolean = s.fullName.startsWith("org.apache.spark.")
     def registered(s: Symbol): Enc = any('{ registeredUdtEncoder(${ Expr(sparkName(s)) }) })
@@ -437,15 +445,6 @@ object QuotedAgnosticDerivation:
       .asInstanceOf[UserDefinedType[Any]]
     val udtClass = udt.userClass.getAnnotation(classOf[SQLUserDefinedType]).udt()
     UDTEncoder(udt, udtClass)
-
-  /** Spark consults `UDTRegistration` before it treats a type as a product, and the registry can
-    * change at run time, so this is the one check left to the call.
-    */
-  def productOrRegisteredUdt(
-      className: String,
-      product: AgnosticEncoder[Any]
-  ): AgnosticEncoder[Any] =
-    if UDTRegistration.exists(className) then registeredUdtEncoder(className) else product
 
   def registeredUdtEncoder(className: String): AgnosticEncoder[Any] =
     UDTRegistration.getUDTFor(className) match

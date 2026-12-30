@@ -377,5 +377,18 @@ class QuotedAgnosticDerivationSpec extends FunSuite:
       None
     )
     assertEquals(roundTrip(quoted[Wide40], v), v)
+  test("a registered class is found by Scala's full name, encoded as in the class file"):
+    UDTRegistration.register(classOf[`A+B`].getName, classOf[SymbolicUDT].getName)
+    UDTRegistration.register(
+      classOf[ParityCanonical.type].getPackageName + ".Enclosing.Deeper.Member",
+      classOf[MemberUDT].getName
+    )
+    assertEquals(canonical(quoted[`A+B`]), "UDT[SymbolicUDT]")
+    assertEquals(canonical(quoted[Enclosing.Deeper.Member]), "UDT[MemberUDT]")
+  test("abstract class derives from its constructor, as in Spark's encoderFor"):
+    assertEquals(
+      canonical(quoted[AbstractProduct]),
+      "Product[AbstractProduct](x:PrimitiveIntEncoder!)"
+    )
 
 end QuotedAgnosticDerivationSpec

@@ -193,6 +193,23 @@ class RegisteredUDT extends UserDefinedType[Registered]:
   def userClass: Class[Registered] = classOf[Registered]
 case class HasRegistered(r: Registered)
 
+/** Registered classes whose runtime names hold a `$` that is part of the name, or of the nesting.
+  */
+case class `A+B`(a: Double)
+object Enclosing:
+  object Deeper:
+    case class Member(a: Double)
+class NamedUDT[T >: Null](cls: Class[T], make: Double => T) extends UserDefinedType[T]:
+  def sqlType: DataType = DoubleType
+  def serialize(v: T): Any = v.asInstanceOf[Product].productElement(0)
+  def deserialize(datum: Any): T = make(datum.asInstanceOf[Double])
+  def userClass: Class[T] = cls
+class SymbolicUDT extends NamedUDT(classOf[`A+B`], `A+B`(_))
+class MemberUDT extends NamedUDT(classOf[Enclosing.Deeper.Member], Enclosing.Deeper.Member(_))
+
+/** Abstract, not a trait: Spark derives it from its constructor, and it cannot be decoded. */
+abstract class AbstractProduct(val x: Int) extends Product with Serializable
+
 /** The widest case class the JVM can construct (255 constructor slots, one for `this`). */
 case class Wide254(
     f0: Int,

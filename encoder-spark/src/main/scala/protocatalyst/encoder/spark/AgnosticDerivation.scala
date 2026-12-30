@@ -92,38 +92,58 @@ object AgnosticDerivation:
   // of their own: expanded in place, a wide or nested type would hit the JVM's 64 KB method limit.
   private inline def deriveProduct[T](m: Mirror.ProductOf[T], ct: ClassTag[T]): AgnosticEncoder[T] =
     def fields(): List[EncoderField] = deriveFields[m.MirroredElemTypes, m.MirroredElemLabels]
-    product(ct, fields())
+    // A UDT replaces the struct, so the fields are built only when there is none.
+    val udt = udtOf(ct)
+    if udt != null then udt else product(ct, fields())
 
-  /** The product node, with the two facts a `Mirror` does not carry read from the runtime class, as
-    * Spark's `encoderFor` reads them: a UDT (`@SQLUserDefinedType`, or registered in
-    * `UDTRegistration`) replaces the struct, and a member class of a class gets its outer pointer.
-    */
+  // The two facts a `Mirror` does not carry are read from the runtime class, as Spark's `encoderFor`
+  // reads them: whether the class is a UDT (`@SQLUserDefinedType`, or registered in
+  // `UDTRegistration`), and the outer pointer of a member class of a class.
+
+  private def udtOf[T](ct: ClassTag[T]): AgnosticEncoder[T] | Null =
+    val facts = classFacts.get(ct.runtimeClass)
+    if facts.annotatedUdt != null then
+      val udt = newUdt(facts.annotatedUdt)
+      UDTEncoder(udt, udt.userClass.getAnnotation(classOf[SQLUserDefinedType]).udt())
+        .asInstanceOf[AgnosticEncoder[T]]
+    else if UDTRegistration.exists(facts.sparkName) then
+      val udt = newUdt(UDTRegistration.getUDTFor(facts.sparkName).get)
+      UDTEncoder(udt, udt.getClass).asInstanceOf[AgnosticEncoder[T]]
+    else null
+
   private def product[T](ct: ClassTag[T], fields: List[EncoderField]): AgnosticEncoder[T] =
     val cls = ct.runtimeClass
-    val facts = classFacts.get(cls)
-    val enc =
-      if facts.annotatedUdt != null then
-        val udt = newUdt(facts.annotatedUdt)
-        UDTEncoder(udt, udt.userClass.getAnnotation(classOf[SQLUserDefinedType]).udt())
-      else if UDTRegistration.exists(facts.sparkName) then
-        val udt = newUdt(UDTRegistration.getUDTFor(facts.sparkName).get)
-        UDTEncoder(udt, udt.getClass)
-      else
-        val outer = if facts.hasOuter then Option(OuterScopes.getOuterScope(cls)) else None
-        ProductEncoder(ct, fields, outer)
-    enc.asInstanceOf[AgnosticEncoder[T]]
+    val outer =
+      if classFacts.get(cls).hasOuter then Option(OuterScopes.getOuterScope(cls)) else None
+    ProductEncoder(ct, fields, outer)
 
   private def newUdt(cls: Class[?]): UserDefinedType[Any] =
     cls.getConstructor().newInstance().asInstanceOf[UserDefinedType[Any]]
 
-  /** What `product` asks of a class. None of it can change, so each class is inspected once. */
+  /** What `udtOf` and `product` ask of a class. None of it can change, so each class is inspected
+    * once.
+    */
   private final class ClassFacts(cls: Class[?]):
-    /** The canonical name Spark keys `UDTRegistration` by: no `$` for an enclosing object. */
-    val sparkName: String = cls.getName.replace("$", ".").replace("..", ".")
+    val sparkName: String = scalaName(cls)
     val annotatedUdt: Class[?] | Null =
       val annotation = cls.getAnnotation(classOf[SQLUserDefinedType])
       if annotation == null then null else annotation.udt()
     val hasOuter: Boolean = cls.isMemberClass && !Modifier.isStatic(cls.getModifiers)
+
+  /** The name Spark keys `UDTRegistration` by: Scala's full name, with a `.` where the class name
+    * has the `$` of an enclosing class or object. A `$` that belongs to a name (`A$plusB`) stays.
+    */
+  private def scalaName(cls: Class[?]): String =
+    val name = cls.getName
+    val outer = cls.getDeclaringClass
+    if outer == null then name
+    else
+      val inOuter = name.substring(outer.getName.length)
+      if isObject(outer) then scalaName(outer).stripSuffix("$") + "." + inOuter
+      else scalaName(outer) + "." + inOuter.stripPrefix("$")
+
+  private def isObject(cls: Class[?]): Boolean =
+    cls.getName.endsWith("$") && cls.getFields.exists(_.getName == "MODULE$")
 
   private val classFacts: ClassValue[ClassFacts] = new ClassValue[ClassFacts]:
     override def computeValue(cls: Class[?]): ClassFacts = ClassFacts(cls)

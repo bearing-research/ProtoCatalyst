@@ -23,7 +23,7 @@ Scala 3 offers two reflection-free ways to replace Spark's `ScalaReflection.enco
 | Mechanism | Implicit resolution: `summonFrom`/`summonInline` over `given AgnosticEncoder[X]` leaves, `Mirror.ProductOf`/`SumOf` for structure | A compile-time recursive walk over `quotes.reflect.TypeRepr`, emitting the `AgnosticEncoder` constructor tree |
 | Relation to Spark's code | A new algorithm (typeclass-style) | A transliteration of `encoderFor(tpe, seenTypeSet, path)`: the same case order, the same `<:<` tests and the same error conditions, with `universe.Type` replaced by `TypeRepr` |
 | Call site | `import AgnosticDerivation.given`; `deriveAgnosticEncoder[T]` (needs `Mirror.Of[T]`) | `deriveAgnosticEncoder[T]`; no import, no `Mirror` bound |
-| Size | 414 lines (281 non-comment) | 461 lines (356 non-comment); Spark's `encoderFor` body is ~142 |
+| Size | 433 lines (293 non-comment) | 460 lines (355 non-comment); Spark's `encoderFor` body is ~142 |
 | Dependencies | Spark encoder model + stdlib | Spark encoder model + stdlib + `javax.lang.model.SourceVersion` (as Spark uses) |
 | Drop-in guard | ✅ `dropInGuard` module: recompiled under `org.apache.spark.sql.catalyst.encoders` on a Spark-only classpath | ✅ same module |
 
@@ -82,6 +82,7 @@ master set was not regenerated.
 | Case class with a user's UDT in `UDTRegistration` | A, B | a plain struct, silently | `UDTEncoder` |
 | Second parameter list | B | its fields dropped, then a failure at decode | all lists become fields |
 | Trait built by its companion's `apply` | B | rejected | derived, as Spark does |
+| Abstract class extending `Product` | B | rejected at compile time | derived from its constructor, as Spark does; in Spark too, it cannot be decoded |
 | Class in an object in a class | A, B | no outer pointer | outer pointer |
 | `Option[Nothing]`, the type of `None` | B | rejected | `OptionEncoder(NullEncoder)` (Spark throws a `MatchError` on `None.type` itself) |
 | Wide and nested types | A, B | one method per call site: "Method too large" | one local method per nested product and per 16 (A) or 32 (B) further fields. B emits each distinct product type once |
@@ -105,13 +106,17 @@ Spark-supported, but rejected at compile time (safe, but an API regression if A 
 A recursive type (`Tree(kids: Seq[Tree])`) is rejected, as Spark does too, but with the generic
 "Cannot find or derive" text. The message names no type, no field and no cycle.
 
+Both forms expand a case class's fields at compile time, before the run-time UDT check. So a case class
+that is a UDT must still have fields that derive, with one exception: B sees the annotation and skips
+the fields of a `@SQLUserDefinedType` class. Spark never looks at a UDT's fields.
+
 One silent difference is known: `Some[T]` or `::[T]` as the *root* type derives from its own
 `Mirror`, as a struct. As a field or element it follows Spark.
 
 ### 1d. Everything else checks out
 All 22 Spark goldens except `ScalaEnum` and `ValueClass` match, structurally and byte for byte.
 Every corpus type round-trips through Spark's real serializer and deserializer. The full
-`encoderSpark` suite passes (335 tests).
+`encoderSpark` suite passes (338 tests).
 
 ---
 
@@ -178,8 +183,8 @@ a stock session with each form's encoders, and one over B-only shapes.
 **These figures predate the changes in §1b.** A quick check on a shared 4-vCPU container
 (2026-12-29, not citable) compared both versions of each form. Allocation was unchanged (1,056 B for
 `Lineitem`), and so were run time and warm `scalac` time, within noise. Bytecode for 50 call sites
-fell 30% for A and rose 11% for B, so B's advantage there (the 1,157 B against 1,656 B below) is
-gone. The next pod run should replace this section.
+fell 11% for A and rose 15% for B, so B's advantage
+there narrowed from about 30% to about 8% (the 1,157 B against 1,656 B below). The next pod run should replace this section.
 
 **Machine.** RunPod `cpu5c` CPU pod (Secure Cloud, EUR-IS-1), 16 vCPU of an AMD EPYC 4564P
 (16 cores / 32 threads, two DDR5 channels). The container's cpuset was not readable, so whether those
@@ -293,7 +298,7 @@ is the M1's order of magnitude. On this machine every form costs about 5–12 ms
 | Throughput, 1 thread (Lineitem / Mixed) | 11.5 M / 1.93 M ops/s | 18.4 M / 2.26 M ops/s |
 | Bytecode per call site | 1,656 B | 1,157 B |
 | Warm scalac per type | ~12 ms | ~5.4 ms |
-| Source size | 281 code lines | 356 code lines |
+| Source size | 293 code lines | 355 code lines |
 | Call-site ceremony | `import …AgnosticDerivation.given` + `Mirror.Of[T]` | none |
 | User-supplied leaf `given`s | yes (implicit search) | no (like Spark's `encoderFor`) |
 

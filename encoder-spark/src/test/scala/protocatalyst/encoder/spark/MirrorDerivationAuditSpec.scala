@@ -198,6 +198,15 @@ class MirrorDerivationAuditSpec extends FunSuite:
     )
     assertEquals(roundTrip(deriveAgnosticEncoder[Wide40], v), v)
 
+  test("a registered class is found by Scala's full name, encoded as in the class file"):
+    UDTRegistration.register(classOf[`A+B`].getName, classOf[SymbolicUDT].getName)
+    UDTRegistration.register(
+      classOf[ParityCanonical.type].getPackageName + ".Enclosing.Deeper.Member",
+      classOf[MemberUDT].getName
+    )
+    assertEquals(canonical(deriveAgnosticEncoder[`A+B`]), "UDT[SymbolicUDT]")
+    assertEquals(canonical(deriveAgnosticEncoder[Enclosing.Deeper.Member]), "UDT[MemberUDT]")
+
   // --- More of Spark's run-time rejections, at compile time ---
   test("digit-led field name (`1st`): compile error with Spark's error class"):
     val errs = typeCheckErrors("AgnosticDerivation.deriveAgnosticEncoder[DigitLed]")
