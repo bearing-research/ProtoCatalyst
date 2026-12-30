@@ -206,6 +206,12 @@ class MirrorDerivationAuditSpec extends FunSuite:
     )
     assertEquals(canonical(deriveAgnosticEncoder[`A+B`]), "UDT[SymbolicUDT]")
     assertEquals(canonical(deriveAgnosticEncoder[Enclosing.Deeper.Member]), "UDT[MemberUDT]")
+    UDTRegistration.register(
+      classOf[ParityCanonical.type].getPackageName + ".RegisteredOuter.Nested.Member",
+      classOf[InnerMemberUDT].getName
+    )
+    val outer = new RegisteredOuter
+    assertEquals(canonical(deriveAgnosticEncoder[outer.Nested.Member]), "UDT[InnerMemberUDT]")
 
   // --- More of Spark's run-time rejections, at compile time ---
   test("digit-led field name (`1st`): compile error with Spark's error class"):

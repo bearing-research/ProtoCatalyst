@@ -178,6 +178,14 @@ trait ViaCompanion extends Product with Serializable:
   def canEqual(o: Any): Boolean = o.isInstanceOf[ViaCompanion]
   def productArity: Int = 1
   def productElement(i: Int): Any = x
+sealed trait SealedViaCompanion extends Product with Serializable:
+  def x: Int
+  def canEqual(o: Any): Boolean = o.isInstanceOf[SealedViaCompanion]
+  def productArity: Int = 1
+  def productElement(i: Int): Any = x
+object SealedViaCompanion:
+  def apply(x: Int): SealedViaCompanion = SealedViaCompanionImpl(x)
+final class SealedViaCompanionImpl(val x: Int) extends SealedViaCompanion
 object ViaCompanion:
   def apply(x: Int): ViaCompanion = ViaCompanionImpl(x)
 class ViaCompanionImpl(val x: Int) extends ViaCompanion
@@ -205,6 +213,10 @@ class NamedUDT[T >: Null](cls: Class[T], make: Double => T) extends UserDefinedT
   def deserialize(datum: Any): T = make(datum.asInstanceOf[Double])
   def userClass: Class[T] = cls
 class SymbolicUDT extends NamedUDT(classOf[`A+B`], `A+B`(_))
+class RegisteredOuter:
+  object Nested:
+    case class Member(a: Double)
+class InnerMemberUDT extends NamedUDT(classOf[AnyRef], _ => null)
 class MemberUDT extends NamedUDT(classOf[Enclosing.Deeper.Member], Enclosing.Deeper.Member(_))
 
 /** Abstract, not a trait: Spark derives it from its constructor, and it cannot be decoded. */

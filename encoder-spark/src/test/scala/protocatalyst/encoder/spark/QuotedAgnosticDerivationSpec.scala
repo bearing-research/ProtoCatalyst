@@ -298,6 +298,9 @@ class QuotedAgnosticDerivationSpec extends FunSuite:
     val enc = quoted[ViaCompanion]
     assertEquals(canonical(enc), "Product[ViaCompanion](x:PrimitiveIntEncoder!)")
     assertEquals(roundTrip(enc, ViaCompanion(3)).x, 3)
+    val sealedEnc = quoted[SealedViaCompanion]
+    assertEquals(canonical(sealedEnc), "Product[SealedViaCompanion](x:PrimitiveIntEncoder!)")
+    assertEquals(roundTrip(sealedEnc, SealedViaCompanion(3)).x, 3)
   test("sealed Spark type known only to UDTRegistration (MLlib's Vector and Matrix)"):
     import org.apache.spark.sql.protocatalyst.{SealedVector, SealedVectorUDT}
     UDTRegistration.register(classOf[SealedVector].getName, classOf[SealedVectorUDT].getName)
@@ -385,6 +388,12 @@ class QuotedAgnosticDerivationSpec extends FunSuite:
     )
     assertEquals(canonical(quoted[`A+B`]), "UDT[SymbolicUDT]")
     assertEquals(canonical(quoted[Enclosing.Deeper.Member]), "UDT[MemberUDT]")
+    UDTRegistration.register(
+      classOf[ParityCanonical.type].getPackageName + ".RegisteredOuter.Nested.Member",
+      classOf[InnerMemberUDT].getName
+    )
+    val outer = new RegisteredOuter
+    assertEquals(canonical(quoted[outer.Nested.Member]), "UDT[InnerMemberUDT]")
   test("abstract class derives from its constructor, as in Spark's encoderFor"):
     assertEquals(
       canonical(quoted[AbstractProduct]),

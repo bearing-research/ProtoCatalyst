@@ -215,6 +215,10 @@ object QuotedAgnosticDerivation:
             (p.name, sym.typeRef.memberType(member).widenByName, t.memberType(member).widenByName)
         }
 
+    def hasCompanionApply(s: Symbol): Boolean =
+      s.flags.is(Flags.Trait) && !s.companionModule.isNoSymbol &&
+        s.companionModule.methodMember("apply").sizeIs == 1
+
     /** Spark's `getCompanionConstructor`: a trait is built by its companion's `apply`. */
     def companionApplyParams(
         t: TypeRepr,
@@ -300,7 +304,7 @@ object QuotedAgnosticDerivation:
       val simple = if s.flags.is(Flags.Module) then s.name.stripSuffix("$") else s.name
       val owner = s.maybeOwner
       val encoded = NameTransformer.encode(simple)
-      if owner.isNoSymbol || owner == defn.RootClass then encoded
+      if owner.isNoSymbol || owner == defn.RootClass || owner == defn.EmptyPackageClass then encoded
       else sparkName(owner) + "." + encoded
 
     def isSparkType(s: Symbol): Boolean = s.fullName.startsWith("org.apache.spark.")
@@ -360,6 +364,11 @@ object QuotedAgnosticDerivation:
               val singleton = (c: Symbol) => c.isTerm || c.flags.is(Flags.Module)
               if cases.nonEmpty && cases.forall(singleton) then enumLike(t, cases)
               else if isSparkType(sym) then registered(sym) // MLlib's Vector and Matrix are sealed
+              // Spark builds a trait that is a Product through its companion's `apply`, sealed or not.
+              else if (is[Product](t) || is[DefinedByConstructorParams](t)) && hasCompanionApply(
+                  sym
+                )
+              then product(t, seen, path)
               else
                 abort(
                   s"Cannot derive an AgnosticEncoder for the data-carrying ADT ${show(t)}: Spark's " +

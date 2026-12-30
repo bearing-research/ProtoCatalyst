@@ -139,11 +139,17 @@ object AgnosticDerivation:
     if outer == null then name
     else
       val inOuter = name.substring(outer.getName.length)
-      if isObject(outer) then scalaName(outer).stripSuffix("$") + "." + inOuter
+      if isObject(outer, name) then scalaName(outer).stripSuffix("$") + "." + inOuter
       else scalaName(outer) + "." + inOuter.stripPrefix("$")
 
-  private def isObject(cls: Class[?]): Boolean =
-    cls.getName.endsWith("$") && cls.getFields.exists(_.getName == "MODULE$")
+  // An object's class has a `$`-suffixed name and either a static `MODULE$` or, for an object in a
+  // class, no instance of its own to hold: the member's name then starts right after that `$`.
+  private def isObject(cls: Class[?], member: String): Boolean =
+    val name = cls.getName
+    name.endsWith("$") && (
+      cls.getFields.exists(_.getName == "MODULE$") ||
+        (cls.getDeclaringClass != null && !member.startsWith(name + "$"))
+    )
 
   private val classFacts: ClassValue[ClassFacts] = new ClassValue[ClassFacts]:
     override def computeValue(cls: Class[?]): ClassFacts = ClassFacts(cls)

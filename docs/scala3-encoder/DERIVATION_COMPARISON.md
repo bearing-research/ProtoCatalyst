@@ -81,7 +81,7 @@ master set was not regenerated.
 | MLlib `Vector` and `Matrix` | B | rejected as data-carrying ADTs (they are sealed traits) | `UDTEncoder`, checked against Spark's own MLlib 4.3.0 |
 | Case class with a user's UDT in `UDTRegistration` | A, B | a plain struct, silently | `UDTEncoder` |
 | Second parameter list | B | its fields dropped, then a failure at decode | all lists become fields |
-| Trait built by its companion's `apply` | B | rejected | derived, as Spark does |
+| Trait built by its companion's `apply`, sealed or not | B | rejected | derived, as Spark does |
 | Abstract class extending `Product` | B | rejected at compile time | derived from its constructor, as Spark does; in Spark too, it cannot be decoded |
 | Class in an object in a class | A, B | no outer pointer | outer pointer |
 | `Option[Nothing]`, the type of `None` | B | rejected | `OptionEncoder(NullEncoder)` (Spark throws a `MatchError` on `None.type` itself) |
@@ -116,7 +116,7 @@ One silent difference is known: `Some[T]` or `::[T]` as the *root* type derives 
 ### 1d. Everything else checks out
 All 22 Spark goldens except `ScalaEnum` and `ValueClass` match, structurally and byte for byte.
 Every corpus type round-trips through Spark's real serializer and deserializer. The full
-`encoderSpark` suite passes (338 tests).
+`encoderSpark` suite passes (339 tests).
 
 ---
 
