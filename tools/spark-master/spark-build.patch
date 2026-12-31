@@ -1,0 +1,54 @@
+diff --git a/project/SparkBuild.scala b/project/SparkBuild.scala
+index c797a5db..5d3f1dab 100644
+--- a/project/SparkBuild.scala
++++ b/project/SparkBuild.scala
+@@ -536,7 +536,7 @@ object SparkBuild extends PomBuild {
+     super.projectDefinitions(baseDirectory).map { x =>
+       if (projectsMap.exists(_._1 == x.id)) x.settings(projectsMap(x.id): _*)
+       else x.settings(Seq[Setting[_]](): _*)
+-    } ++ Seq[Project](OldDeps.project)
++    } ++ Seq[Project](OldDeps.project, CatalystScala3.project)
+   }
+ 
+   if (!sys.env.contains("SERIAL_SBT_TESTS")) {
+@@ -1411,6 +1411,40 @@ object ExcludeShims {
+ /**
+  * Project to pull previous artifacts of Spark for generating Mima excludes.
+  */
++/**
++ * Compiles and tests the Scala 3 encoder derivation against catalyst's Scala 2.13 classes.
++ * Core's `SparkTestSuite` is compiled again here, because Scala 3 cannot call ScalaTest's Scala 2
++ * macros. The project has its own `SparkFunSuite`.
++ */
++object CatalystScala3 {
++  import BuildCommons._
++
++  private val scala3 = "3.9.0"
++
++  lazy val project = Project("catalyst-scala3", file("sql/catalyst-scala3"))
++    .settings(settings: _*)
++    .disablePlugins(sbtpomreader.PomReaderPlugin)
++
++  lazy val settings = Defaults.coreDefaultSettings ++ Seq(
++    name := "spark-catalyst-scala3",
++    scalaVersion := scala3,
++    scalacOptions := Seq("-deprecation", "-feature", "-Werror"),
++    Test / scalacOptions := Seq("-feature"),
++    publish / skip := true,
++    libraryDependencies ++= Seq(
++      "org.scalatest" %% "scalatest" % "3.2.19" % Test
++    ),
++    // Scala 3 brings its own scala-library.
++    Compile / unmanagedJars ++= (LocalProject("catalyst") / Compile / fullClasspath).value
++      .filterNot(_.data.getName.startsWith("scala-library")),
++    Test / unmanagedSources ++=
++      Seq("CheckErrorHelper", "SparkTestSuite", "ThreadAudit").map { suite =>
++        sparkHome / "core/src/test/scala/org/apache/spark" / s"$suite.scala"
++      },
++    Test / unmanagedResourceDirectories += sparkHome / "sql/catalyst/src/test/resources"
++  ) ++ TestSettings.settings
++}
++
+ object OldDeps {
+ 
+   import BuildCommons.protoVersion

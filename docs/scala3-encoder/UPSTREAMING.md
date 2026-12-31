@@ -277,8 +277,12 @@ What it showed (2026-12-31, also run against Spark master `d80ba287`):
 - The quoted form passes every case. The `Mirror` form cannot derive 32 of the 148 value cases (value
   classes, `scala.Enumeration`, UDTs, a companion-built trait).
 - Spark's SPARK-40385 case (`ScroogeLikeExample`) fails on unpatched Spark in interpreted mode, for
-  either form, until `findConstructor` stops using Scala 2 reflection (§4). So that change is needed
-  for Spark's own suite to pass on Scala 3.
+  either form, until `findConstructor` stops using Scala 2 reflection (§4).
+  `tools/spark-master/find-constructor.patch` is that change for master, and the case passes with it.
+- `tools/spark-master/into-spark.sh` runs the suite in Spark's own sbt build, on `SparkFunSuite`: all
+  655 tests pass on master with that patch.
+- Spark's `SparkFunSuite` does not compile with Scala 3, because it overrides ScalaTest's `test`, which
+  is `inline` there. The Scala 3 port has to change it (`tools/spark-master/README.md`).
 - Two of Spark's tests expect a run-time error (a field of type `Any`, a trait with no usable
   companion `apply`). These are compile errors now, so the tests need a Scala 3 version.
 - Master has two leaves that 4.3.0 lacks: `UuidEncoder` (when `isUuidTypeEnabled`, and no UDT is
@@ -390,7 +394,8 @@ the method (the `apply`-method analogue of the `getMatchingAccessibleConstructor
 primary path, with the same assignment-compatible/boxing matching) — removing the *last* runtime-universe
 use. `FindConstructorFallbackSpec` drives the fallback directly from a Scala 3 process and confirms it
 resolves a companion `apply` (and that a matching constructor still wins over it); without the patch
-that spec hits scala/scala3#25896. It stays independent of the headline pieces — it isn't the #25896
+that spec hits scala/scala3#25896. `tools/spark-master/find-constructor.patch` is the same change for
+Spark master, with a test in `ScalaReflectionSuite`. It stays independent of the headline pieces — it isn't the #25896
 wall, and neither derivation calls it — so it can land on its own.
 
 ---
