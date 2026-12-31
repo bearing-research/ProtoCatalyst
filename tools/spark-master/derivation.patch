@@ -1,12 +1,17 @@
 --- a/encoder-spark/src/main/scala/protocatalyst/encoder/spark/AgnosticDerivation.scala
 +++ b/encoder-spark/src/main/scala/protocatalyst/encoder/spark/AgnosticDerivation.scala
-@@ -1,4 +1,4 @@
+@@ -1,18 +1,21 @@
 -package protocatalyst.encoder.spark
 +package org.apache.spark.sql.catalyst.encoders
  
  import java.lang.reflect.Modifier
  
-@@ -10,9 +10,12 @@
+ import scala.compiletime.*
+ import scala.compiletime.ops.string.Matches
+ import scala.deriving.Mirror
+-import scala.reflect.{ClassTag, classTag}
++import scala.reflect.ClassTag
+ 
  import org.apache.spark.sql.Row
  import org.apache.spark.sql.catalyst.encoders.{AgnosticEncoder, Codec, OuterScopes}
  import org.apache.spark.sql.catalyst.encoders.AgnosticEncoders.*
@@ -26,7 +31,7 @@
 -            "Duration/Period), VariantVal, Geometry/Geography, Row, UUID, Offset/ZonedDateTime, Java " +
 -            "enums, Option, Array, any Seq/Set/Map subtype, case classes, tuples, Scala 3 " +
 +            "Duration/Period), VariantVal, FileRef, Geometry/Geography, Row, UUID, " +
-+            "Offset/ZonedDateTime, Java enums, Option, Array, any Seq/Set/Map subtype, case classes, tuples, Scala 3 " +
++            "Java enums, Option, Array, any Seq/Set/Map subtype, case classes, tuples, Scala 3 " +
              "enums and sealed families of case objects. Not supported: value-class fields, " +
              "scala.Enumeration, recursive types."
          )
@@ -38,35 +43,72 @@
    given AgnosticEncoder[Geography] = DEFAULT_GEOGRAPHY_ENCODER
    given AgnosticEncoder[Geometry] = DEFAULT_GEOMETRY_ENCODER
    given AgnosticEncoder[Row] = UnboundRowEncoder
-@@ -343,10 +347,18 @@
+@@ -343,50 +347,24 @@
    given javaEnum[E <: java.lang.Enum[E]](using ct: ClassTag[E]): AgnosticEncoder[E] =
      JavaEnumEncoder(ct)
  
+-  // Beyond Spark, which rejects these unless a UDT is registered: stored as strings, as
+-  // `AgnosticEncoderBridge` does. `DummyImplicit` makes each a method, so the registry is read at
+-  // every derivation.
+-  given uuid(using DummyImplicit): AgnosticEncoder[java.util.UUID] = registeredOr(uuidString)
 +  /** Behind `spark.sql.uuidType.enabled`. `DummyImplicit` makes this a method, so the conf is read at
 +    * every derivation.
 +    */
 +  given uuid(using DummyImplicit): AgnosticEncoder[java.util.UUID] =
-+    val udt = udtOf(classTag[java.util.UUID])
-+    if udt != null then udt
-+    else if SqlApiConf.get.isUuidTypeEnabled then UuidEncoder
-+    else throw ExecutionErrors.cannotFindEncoderForTypeError("java.util.UUID")
++    if SqlApiConf.get.isUuidTypeEnabled && !UDTRegistration.exists("java.util.UUID") then UuidEncoder
++    else registeredUdt
 +
-   // Beyond Spark, which rejects these unless a UDT is registered: stored as strings, as
-   // `AgnosticEncoderBridge` does. `DummyImplicit` makes each a method, so the registry is read at
-   // every derivation.
--  given uuid(using DummyImplicit): AgnosticEncoder[java.util.UUID] = registeredOr(uuidString)
++  // Spark has no encoder for these. They derive only if a UDT is registered, which is known at run
++  // time.
    given offsetDateTime(using DummyImplicit): AgnosticEncoder[java.time.OffsetDateTime] =
-     registeredOr(offsetDateTimeString)
+-    registeredOr(offsetDateTimeString)
++    registeredUdt
    given zonedDateTime(using DummyImplicit): AgnosticEncoder[java.time.ZonedDateTime] =
-@@ -356,8 +368,6 @@
-     val udt = udtOf(enc.clsTag)
-     if udt != null then udt else enc
- 
+-    registeredOr(zonedDateTimeString)
+-
+-  private def registeredOr[T](enc: AgnosticEncoder[T]): AgnosticEncoder[T] =
+-    val udt = udtOf(enc.clsTag)
+-    if udt != null then udt else enc
+-
 -  private val uuidString: AgnosticEncoder[java.util.UUID] =
 -    stringBacked(classTag[java.util.UUID], _.toString, s => java.util.UUID.fromString(s))
-   private val offsetDateTimeString: AgnosticEncoder[java.time.OffsetDateTime] =
-     stringBacked(
-       classTag[java.time.OffsetDateTime],
+-  private val offsetDateTimeString: AgnosticEncoder[java.time.OffsetDateTime] =
+-    stringBacked(
+-      classTag[java.time.OffsetDateTime],
+-      _.toString,
+-      s => java.time.OffsetDateTime.parse(s)
+-    )
+-  private val zonedDateTimeString: AgnosticEncoder[java.time.ZonedDateTime] =
+-    stringBacked(
+-      classTag[java.time.ZonedDateTime],
+-      _.toString,
+-      s => java.time.ZonedDateTime.parse(s)
+-    )
++    registeredUdt
+ 
+-  private def stringBacked[T](
+-      ct: ClassTag[T],
+-      encode0: Any => String,
+-      decode0: String => Any
+-  ): AgnosticEncoder[T] =
+-    val codecProvider: () => Codec[Any, String] = () =>
+-      new Codec[Any, String]:
+-        def encode(in: Any): String = encode0(in)
+-        def decode(out: String): Any = decode0(out)
+-    TransformingEncoder(
+-      ct.asInstanceOf[ClassTag[Any]],
+-      StringEncoder,
+-      codecProvider,
+-      nullable = true
+-    )
+-      .asInstanceOf[AgnosticEncoder[T]]
++  private def registeredUdt[T](using ct: ClassTag[T]): AgnosticEncoder[T] =
++    val udt = udtOf(ct)
++    if udt != null then udt
++    else throw ExecutionErrors.cannotFindEncoderForTypeError(ct.runtimeClass.getName)
+ 
+   // === Option / collections / Map ===
+   // The element goes through `summonAgnostic`, so it may be a case class. `containsNull` follows
 --- a/encoder-spark/src/main/scala/protocatalyst/encoder/spark/QuotedAgnosticDerivation.scala
 +++ b/encoder-spark/src/main/scala/protocatalyst/encoder/spark/QuotedAgnosticDerivation.scala
 @@ -1,4 +1,4 @@
@@ -95,7 +137,7 @@
        TypeRepr.of[Decimal] -> any('{ DEFAULT_SPARK_DECIMAL_ENCODER }),
        TypeRepr.of[BigDecimal] -> any('{ DEFAULT_SCALA_DECIMAL_ENCODER }),
        TypeRepr.of[java.math.BigDecimal] -> any('{ DEFAULT_JAVA_DECIMAL_ENCODER }),
-@@ -104,12 +108,12 @@
+@@ -104,14 +108,15 @@
        TypeRepr.of[java.time.LocalDateTime] -> any('{ LocalDateTimeEncoder }),
        TypeRepr.of[java.time.LocalTime] -> any('{ DEFAULT_LOCAL_TIME_ENCODER }),
        TypeRepr.of[VariantVal] -> any('{ VariantEncoder }),
@@ -103,36 +145,69 @@
        TypeRepr.of[Geography] -> any('{ DEFAULT_GEOGRAPHY_ENCODER }),
        TypeRepr.of[Geometry] -> any('{ DEFAULT_GEOMETRY_ENCODER }),
        TypeRepr.of[Row] -> any('{ UnboundRowEncoder }),
-       // Beyond Spark, which rejects these unless a UDT is registered: stored as strings, as
-       // `AgnosticDerivation` does.
+-      // Beyond Spark, which rejects these unless a UDT is registered: stored as strings, as
+-      // `AgnosticDerivation` does.
 -      TypeRepr.of[java.util.UUID] -> any('{ uuidEncoder }),
-       TypeRepr.of[java.time.OffsetDateTime] -> any('{ offsetDateTimeEncoder }),
-       TypeRepr.of[java.time.ZonedDateTime] -> any('{ zonedDateTimeEncoder })
+-      TypeRepr.of[java.time.OffsetDateTime] -> any('{ offsetDateTimeEncoder }),
+-      TypeRepr.of[java.time.ZonedDateTime] -> any('{ zonedDateTimeEncoder })
++      // Spark has no encoder for these. They derive only if a UDT is registered, which is known at
++      // run time.
++      TypeRepr.of[java.time.OffsetDateTime] ->
++        '{ registeredUdtEncoder("java.time.OffsetDateTime") },
++      TypeRepr.of[java.time.ZonedDateTime] -> '{ registeredUdtEncoder("java.time.ZonedDateTime") }
      )
-@@ -380,7 +384,12 @@
+ 
+     def firstMatch(t: TypeRepr, table: List[(TypeRepr, Enc)]): Option[Enc] =
+@@ -380,43 +385,11 @@
  
    // === Called by the generated code. Public only because the macro expands at the call site. ===
  
 -  def uuidEncoder: AgnosticEncoder[java.util.UUID] = registeredOr(uuidString)
+-  def offsetDateTimeEncoder: AgnosticEncoder[java.time.OffsetDateTime] =
+-    registeredOr(offsetDateTimeString)
+-  def zonedDateTimeEncoder: AgnosticEncoder[java.time.ZonedDateTime] =
+-    registeredOr(zonedDateTimeString)
+-
+-  private def registeredOr[T](enc: AgnosticEncoder[T]): AgnosticEncoder[T] =
+-    val name = enc.clsTag.runtimeClass.getName
+-    if UDTRegistration.exists(name) then registeredUdtEncoder(name).asInstanceOf[AgnosticEncoder[T]]
+-    else enc
+-
+-  private val uuidString: AgnosticEncoder[java.util.UUID] =
+-    stringBacked(ClassTag(classOf[java.util.UUID]), _.toString, java.util.UUID.fromString)
+-  private val offsetDateTimeString: AgnosticEncoder[java.time.OffsetDateTime] =
+-    stringBacked(
+-      ClassTag(classOf[java.time.OffsetDateTime]),
+-      _.toString,
+-      java.time.OffsetDateTime.parse
+-    )
+-  private val zonedDateTimeString: AgnosticEncoder[java.time.ZonedDateTime] =
+-    stringBacked(
+-      ClassTag(classOf[java.time.ZonedDateTime]),
+-      _.toString,
+-      java.time.ZonedDateTime.parse
+-    )
+-
+-  private def stringBacked[T](
+-      ct: ClassTag[T],
+-      enc: Any => String,
+-      dec: String => Any
+-  ): AgnosticEncoder[T] =
+-    val provider: () => Codec[Any, String] = () =>
+-      new Codec[Any, String]:
+-        def encode(in: Any): String = enc(in)
+-        def decode(out: String): Any = dec(out)
+-    TransformingEncoder(ct.asInstanceOf[ClassTag[Any]], StringEncoder, provider, nullable = true)
+-      .asInstanceOf[AgnosticEncoder[T]]
 +  /** Behind `spark.sql.uuidType.enabled`. Without it, `UUID` has no encoder. */
 +  def uuidEncoder: AgnosticEncoder[java.util.UUID] =
 +    val name = "java.util.UUID"
 +    if SqlApiConf.get.isUuidTypeEnabled && !UDTRegistration.exists(name) then UuidEncoder
 +    else registeredUdtEncoder(name).asInstanceOf[AgnosticEncoder[java.util.UUID]]
-+
-   def offsetDateTimeEncoder: AgnosticEncoder[java.time.OffsetDateTime] =
-     registeredOr(offsetDateTimeString)
-   def zonedDateTimeEncoder: AgnosticEncoder[java.time.ZonedDateTime] =
-@@ -391,8 +400,6 @@
-     if UDTRegistration.exists(name) then registeredUdtEncoder(name).asInstanceOf[AgnosticEncoder[T]]
-     else enc
  
--  private val uuidString: AgnosticEncoder[java.util.UUID] =
--    stringBacked(ClassTag(classOf[java.util.UUID]), _.toString, java.util.UUID.fromString)
-   private val offsetDateTimeString: AgnosticEncoder[java.time.OffsetDateTime] =
-     stringBacked(
-       ClassTag(classOf[java.time.OffsetDateTime]),
-@@ -455,11 +462,6 @@
+   /** Encode a closed set of singleton values (enum cases / case objects) by name. */
+   def namedValuesEncoder(
+@@ -455,11 +428,6 @@
          val udt = udtClass.getConstructor().newInstance().asInstanceOf[UserDefinedType[Any]]
          UDTEncoder(udt, udt.getClass)
        case None =>

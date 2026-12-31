@@ -150,7 +150,8 @@ conventions for a Scala-3 build are Spark's to decide; everything else is concre
 Place the chosen file in the **`sql-api`** module (where `AgnosticEncoder` already lives),
 package **`org.apache.spark.sql.catalyst.encoders`**, as a **Scala-3-only** source. To build
 against 4.3.0, the *only* edit to the file is its package line. For Spark master, apply
-`tools/spark-master/derivation.patch` instead, which also adds master's UUID and FILE types (Step 5):
+`tools/spark-master/derivation.patch` instead, which also adds master's UUID and FILE types and rejects what
+Spark rejects (Step 5):
 
 ```diff
 - package protocatalyst.encoder.spark
@@ -283,10 +284,11 @@ What it showed (2026-12-31, also run against Spark master `d80ba287`):
 - Master has two leaves that 4.3.0 lacks: `UuidEncoder` (when `isUuidTypeEnabled`, and no UDT is
   registered for `UUID`) and `FileRefEncoder`. `tools/spark-master/derivation.patch` adds both to both
   forms, and `MasterTypesSuite` there tests them on master. The patch is the whole edit for Spark's
-  tree: the package line, these two leaves, and Spark's private
+  tree: the package line, these two leaves, the two rejected types below, and Spark's private
   `ExecutionErrors.cannotFindEncoderForTypeError`.
-- The drop-ins also accept `OffsetDateTime` and `ZonedDateTime`, as strings. Spark rejects them, so
-  decide whether to keep them.
+- The drop-ins store `OffsetDateTime` and `ZonedDateTime` as strings, which is ProtoCatalyst's own
+  choice. Spark rejects both types, so the patch does too (decided 2026-12-31). A UDT registered for
+  either type still works.
 
 (In this repo the same property is checked, for
 each form, by `AgnosticDerivationSpec` / `QuotedAgnosticDerivationSpec` — the derived encoder is

@@ -17,8 +17,10 @@
 
 package org.apache.spark.sql.catalyst.encoders
 
+import java.time.{OffsetDateTime, ZonedDateTime}
 import java.util.UUID
 
+import org.apache.spark.SparkUnsupportedOperationException
 import org.apache.spark.sql.catalyst.encoders.AgnosticDerivation.{
   deriveAgnosticEncoder => mirror,
   given
@@ -33,8 +35,9 @@ import org.apache.spark.sql.types._
 import org.apache.spark.unsafe.types.UTF8String
 import org.scalatest.funsuite.AnyFunSuite
 
-/** The types that Spark master has and 4.3.0 does not: UUID and FILE. It needs both derivations with
-  * `derivation.patch` applied (see `README.md`).
+/** What `derivation.patch` changes: the types that Spark master has and 4.3.0 does not (UUID and
+  * FILE), and the types that ProtoCatalyst stores as strings and Spark rejects. It needs both
+  * derivations with the patch applied (see `README.md`).
   */
 class MasterTypesSuite extends AnyFunSuite {
 
@@ -89,32 +92,58 @@ class MasterTypesSuite extends AnyFunSuite {
   }
 
   test("the UUID conf is read at each derivation, and without it UUID has no encoder") {
-    def rejected(): Unit = withConf(uuidOff) {
-      forms[UUID].foreach { f =>
-        val e = intercept[UnsupportedOperationException](f())
-        assert(e.getMessage.contains("[ENCODER_NOT_FOUND]"))
-      }
-    }
+    def rejected(): Unit =
+      withConf(uuidOff)(forms[UUID].foreach(notFound("java.util.UUID", _)))
     rejected()
     withConf(uuidOn)(forms[UUID].foreach(f => assert(f() === UuidEncoder)))
     rejected()
   }
 
+  private def notFound(typeName: String, encoder: () => AgnosticEncoder[?]): Unit = {
+    val e = intercept[SparkUnsupportedOperationException](encoder())
+    assert(e.getCondition === "ENCODER_NOT_FOUND")
+    assert(e.getMessageParameters.get("typeName") === typeName)
+  }
+
+  test("OffsetDateTime and ZonedDateTime have no encoder, as in Spark") {
+    forms[OffsetDateTime].foreach(notFound("java.time.OffsetDateTime", _))
+    forms[Seq[Option[OffsetDateTime]]].foreach(notFound("java.time.OffsetDateTime", _))
+    forms[OffsetField].foreach(notFound("java.time.OffsetDateTime", _))
+    forms[ZonedDateTime].foreach(notFound("java.time.ZonedDateTime", _))
+    forms[ZonedField].foreach(notFound("java.time.ZonedDateTime", _))
+  }
+
   test("a UDT registered for UUID wins, with the conf on or off") {
-    val name = classOf[UUID].getName
+    withUdt(classOf[UUID], classOf[UuidAsStringUDT]) {
+      Seq(uuidOn, uuidOff).foreach { conf =>
+        withConf(conf)(forms[UUID].foreach(f => assert(f().isInstanceOf[UDTEncoder[?]])))
+      }
+    }
+  }
+
+  test("a UDT registered for OffsetDateTime or ZonedDateTime is used") {
+    withUdt(classOf[OffsetDateTime], classOf[OffsetAsStringUDT]) {
+      roundTrip(forms[OffsetField], OffsetField(1, OffsetDateTime.parse("2026-01-02T10:00-08:00")))
+    }
+    withUdt(classOf[ZonedDateTime], classOf[ZonedAsStringUDT]) {
+      val at = ZonedDateTime.parse("2026-01-02T10:00-08:00[America/Los_Angeles]")
+      roundTrip(forms[ZonedField], ZonedField(1, at))
+    }
+  }
+
+  private def withUdt(cls: Class[?], udt: Class[?])(body: => Unit): Unit = {
     val udtMap = UDTRegistration.getClass.getDeclaredMethod("udtMap")
     udtMap.setAccessible(true)
     val registry =
       udtMap.invoke(UDTRegistration).asInstanceOf[scala.collection.mutable.Map[String, String]]
-    UDTRegistration.register(name, classOf[UuidAsStringUDT].getName)
-    try {
-      Seq(uuidOn, uuidOff).foreach { conf =>
-        withConf(conf)(forms[UUID].foreach(f => assert(f().isInstanceOf[UDTEncoder[?]])))
-      }
-    } finally registry -= name // The registry is global, and has no way to unregister.
+    UDTRegistration.register(cls.getName, udt.getName)
+    try body
+    finally registry -= cls.getName // The registry is global, and has no way to unregister.
   }
 }
 
+case class OffsetField(i: Int, at: OffsetDateTime)
+case class ZonedField(i: Int, at: ZonedDateTime)
 case class UuidFields(id: UUID, optional: Option[UUID], ids: Seq[UUID], map: Map[UUID, UUID])
 case class FileFields(
     file: FileRef,
@@ -128,4 +157,18 @@ class UuidAsStringUDT extends UserDefinedType[UUID] {
   override def userClass: Class[UUID] = classOf[UUID]
   override def serialize(id: UUID): Any = UTF8String.fromString(id.toString)
   override def deserialize(datum: Any): UUID = UUID.fromString(datum.toString)
+}
+
+class OffsetAsStringUDT extends UserDefinedType[OffsetDateTime] {
+  override def sqlType: DataType = StringType
+  override def userClass: Class[OffsetDateTime] = classOf[OffsetDateTime]
+  override def serialize(at: OffsetDateTime): Any = UTF8String.fromString(at.toString)
+  override def deserialize(datum: Any): OffsetDateTime = OffsetDateTime.parse(datum.toString)
+}
+
+class ZonedAsStringUDT extends UserDefinedType[ZonedDateTime] {
+  override def sqlType: DataType = StringType
+  override def userClass: Class[ZonedDateTime] = classOf[ZonedDateTime]
+  override def serialize(at: ZonedDateTime): Any = UTF8String.fromString(at.toString)
+  override def deserialize(datum: Any): ZonedDateTime = ZonedDateTime.parse(datum.toString)
 }
