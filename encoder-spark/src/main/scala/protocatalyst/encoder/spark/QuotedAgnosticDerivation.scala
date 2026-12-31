@@ -64,7 +64,8 @@ object QuotedAgnosticDerivation:
 
     val SeqSym = TypeRepr.of[scala.collection.Seq[Any]].typeSymbol
     val SetSym = TypeRepr.of[scala.collection.Set[Any]].typeSymbol
-    val MapSym = TypeRepr.of[Map[Any, Any]].typeSymbol
+    // `scala.collection.Map`, as Spark imports: mutable maps are maps too.
+    val MapSym = TypeRepr.of[scala.collection.Map[Any, Any]].typeSymbol
     val OptionSym = TypeRepr.of[Option[Any]].typeSymbol
     val ArraySym = TypeRepr.of[Array[Any]].typeSymbol
 
@@ -331,7 +332,7 @@ object QuotedAgnosticDerivation:
               iterable(t, SeqSym, TypeRepr.of[scala.collection.Seq[Any]], seen, path)
             else if is[scala.collection.Set[?]](t) then
               iterable(t, SetSym, TypeRepr.of[scala.collection.Set[Any]], seen, path)
-            else if is[Map[?, ?]](t) then
+            else if is[scala.collection.Map[?, ?]](t) then
               val kT = typeArg(t, MapSym, 0)
               val vT = typeArg(t, MapSym, 1)
               val k = walk(kT, seen, s"map key class: \"${show(kT)}\"" :: path)
@@ -442,6 +443,8 @@ object QuotedAgnosticDerivation:
         val udt = udtClass.getConstructor().newInstance().asInstanceOf[UserDefinedType[Any]]
         UDTEncoder(udt, udt.getClass)
       case None =>
+        // In Spark's tree, throw `ExecutionErrors.cannotFindEncoderForTypeError`, which is private to
+        // Spark.
         throw new UnsupportedOperationException(
           s"[ENCODER_NOT_FOUND] Not found an encoder of the type $className to Spark SQL internal " +
             "representation."

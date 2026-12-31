@@ -59,7 +59,7 @@ the byte golden and a round-trip through Spark's ser/deser.
 
 | Was | Now |
 |---|---|
-| Only `Seq`/`List`/`Vector`/`Set`/`Map` exactly; `IndexedSeq`, `ArrayBuffer`, `collection.Seq`, `ListSet` rejected | any `collection.Seq`/`collection.Set`/immutable `Map` subtype, with the type's own runtime class |
+| Only `Seq`/`List`/`Vector`/`Set`/`Map` exactly; `IndexedSeq`, `ArrayBuffer`, `collection.Seq`, `ListSet` rejected | any `collection.Seq`/`collection.Set`/`collection.Map` subtype (mutable maps since 2026-12-31), with the type's own runtime class |
 | `Decimal`, `CalendarInterval`, `LocalTime`, `VariantVal`, `Geometry`, `Geography`, `Row` rejected | leaf `given`s, Spark's own encoder values |
 | Java enums rejected | `given` for any `E <: java.lang.Enum[E]` → `JavaEnumEncoder` |
 | **Bug:** a sealed family of `case object`s compiled, then failed at decode (its codec called `valueOf` on a companion a trait does not have) | Scala 3 enums and sealed case-object families decode through a table of the case values generated at compile time: no `Class.forName`/`getMethod`, so also no `native-image` reflection config |
@@ -137,7 +137,7 @@ Every corpus type round-trips through Spark's real serializer and deserializer. 
    `OffsetDateTime` and `ZonedDateTime` (the same encoders A emits);
 5. `@SQLUserDefinedType`;
 6. `Option`, `Array`;
-7. `Seq`/`Set` subtypes, using Spark's `newBuilder` runtime-class rule; immutable `Map`;
+7. `Seq`/`Set` subtypes, using Spark's `newBuilder` runtime-class rule; `scala.collection.Map` subtypes;
 8. Scala 3 enums and sealed families;
 9. products (`Product` or `DefinedByConstructorParams`), with a seen-set, field-name validation,
    the value-class rule and the inner-class outer pointer;

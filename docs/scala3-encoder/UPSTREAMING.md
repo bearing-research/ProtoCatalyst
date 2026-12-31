@@ -265,7 +265,25 @@ build/sbt "catalyst/testOnly *Encoder*"   # Spark's existing encoder suite
 # … plus the typed-Dataset suite — the definitive proof Step 3's wall was the last derivation obstacle.
 ```
 
-These are Spark's *own* tests; passing them is the bar. (In this repo the same property is checked, for
+These are Spark's *own* tests; passing them is the bar. `DerivedEncoderSuite` already runs their cases
+here, on Scala 3 and in ScalaTest, with generated code and with the interpreter. It is written to be
+taken into Spark with the derivation; its header says what to change. The other specs in
+`encoder-spark` stay here: they use munit, golden files and ProtoCatalyst types.
+
+What it showed (2026-12-31, also run against Spark master `d80ba287`):
+
+- The quoted form passes every case. The `Mirror` form cannot derive 32 of the 140 value cases (value
+  classes, `scala.Enumeration`, UDTs, a companion-built trait).
+- Spark's SPARK-40385 case (`ScroogeLikeExample`) fails on unpatched Spark in interpreted mode, for
+  either form, until `findConstructor` stops using Scala 2 reflection (§4). So that change is needed
+  for Spark's own suite to pass on Scala 3.
+- Two of Spark's tests expect a run-time error (a field of type `Any`, a trait with no usable
+  companion `apply`). These are compile errors now, so the tests need a Scala 3 version.
+- Master has two leaves the drop-ins lack: `UuidEncoder` (when `isUuidTypeEnabled`, and no UDT is
+  registered for `UUID`) and `FileRefEncoder`. Neither exists in 4.3.0. The drop-ins store a `UUID` as
+  a string, and also accept `OffsetDateTime` and `ZonedDateTime`, which Spark rejects.
+- `registeredUdtEncoder` should call Spark's private `ExecutionErrors.cannotFindEncoderForTypeError`
+  once it is in Spark's tree, a second edit after the package line. (In this repo the same property is checked, for
 each form, by `AgnosticDerivationSpec` / `QuotedAgnosticDerivationSpec` — the derived encoder is
 structurally identical to goldens generated from Spark's reflective `ScalaReflection.encoderFor` —
 `RowBytesParitySpec` (same `UnsafeRow` bytes), and round-trip tests (`ExecutionWallSpec`, the same corpus
@@ -354,7 +372,7 @@ path that is already pure Java reflection (`ConstructorUtils.getMatchingAccessib
 `universe.TermName("apply")`) to find a companion-object `apply`. Ordinary case classes resolve via the
 Java primary path and never reach it (which is why the 2-line patch suffices and the test corpus proves
 it honestly); the fallback only matters for **private-constructor / companion-`apply` "smart
-constructor" types**. Still reflective in 4.3.0 and not part of either upstream fix.
+constructor" types**. One of Spark's own encoder tests is such a type (SPARK-40385, §3 Step 5). Still reflective in 4.3.0 and not part of either upstream fix.
 
 **This follow-up is implemented in the reference patch**
 ([`spark-reflection-patch/…/ScalaReflection.scala`](../../spark-reflection-patch/src/main/scala/org/apache/spark/sql/catalyst/ScalaReflection.scala),

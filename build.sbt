@@ -288,7 +288,10 @@ lazy val encoderSpark = project
       // Arrow path: macro emits Arrow Schema/Field/FieldVector usage directly, no Spark runtime dep
       "org.apache.arrow" % "arrow-memory-core" % arrowVersion,
       "org.apache.arrow" % "arrow-memory-netty" % arrowVersion,
-      "org.apache.arrow" % "arrow-vector" % arrowVersion
+      "org.apache.arrow" % "arrow-vector" % arrowVersion,
+      // Spark's own test framework and version, for the suite written to move into Spark
+      // (`DerivedEncoderSuite`)
+      "org.scalatest" %% "scalatest" % "3.2.19" % Test
     ),
     Test / javaOptions ++= Seq(
       "--add-opens=java.base/sun.nio.fs=ALL-UNNAMED",
