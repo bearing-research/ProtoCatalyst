@@ -22,53 +22,45 @@ import org.apache.spark.sql.types.{
 }
 import org.apache.spark.unsafe.types.{CalendarInterval, VariantVal}
 
-/** Single-pass compile-time derivation of Spark's `AgnosticEncoder[T]`, directly from a Scala 3
-  * `Mirror`: one of the two drop-in implementations for upstream Spark (REPORT §11b, "one layer,
-  * not two"). `QuotedAgnosticDerivation` is the other; DERIVATION_COMPARISON.md compares them.
+/** Derives Spark's `AgnosticEncoder[T]` at compile time from a Scala 3 `Mirror`, with `inline`
+  * methods and `given`s. It is one of two drop-in forms; `QuotedAgnosticDerivation` is the other,
+  * and `DERIVATION_COMPARISON.md` compares them.
   *
-  * In this repo the production path is `AgnosticEncoderBridge.toAgnostic(ProtoEncoder.derived[T])`:
-  * a `Mirror` walk that builds the engine-independent `ProtoEncoder`/`ProtoType` IR, then a runtime
-  * bridge that lowers it to Spark's `AgnosticEncoder`. The two layers exist only because
-  * `ProtoEncoder` also targets non-Spark backends; the bridge's whole job is re-splitting what
-  * `ProtoType` normalized away (`BigInt`/`BigDecimal`, `Array`/`Seq`, `UUID`/`String`) and
-  * restoring Spark's nullability rule.
+  * It builds the same encoders as Spark's reflective `encoderFor`, which `AgnosticDerivationSpec`
+  * and `MirrorDerivationAuditSpec` check against goldens written by Spark. Two of Spark's run-time
+  * errors become compile errors: a data-carrying ADT, and a field name Java does not allow.
   *
-  * Inside Spark there is no second backend and no second IR — `AgnosticEncoder` already *is*
-  * Spark's reflection-free encoder description. So the upstream `deriveAgnosticEncoder[T]` is a
-  * *single* macro that emits `AgnosticEncoder` nodes directly, never discarding the information the
-  * bridge has to recover. This object is that single pass, written with `Mirror`s and implicit
-  * resolution.
+  * A `Mirror` cannot see `scala.Enumeration` values, value classes, or UDTs that are not case
+  * classes, so those are rejected. A recursive type is rejected without naming the cycle.
   *
-  * It produces structurally identical `AgnosticEncoder`s to Spark's reflective `encoderFor`;
-  * `AgnosticDerivationSpec` and `MirrorDerivationAuditSpec` assert that against the Spark-generated
-  * goldens. Two of Spark's run-time rejections move to **compile time**
-  * (`scala.compiletime.error`): a data-carrying ADT, and a field name Java does not allow.
-  *
-  * Limits of the `Mirror`/implicit model (`DERIVATION_COMPARISON.md` §1; `QuotedAgnosticDerivation`
-  * has none of them): `scala.Enumeration` values, value classes, UDTs that are not case classes,
-  * and a named error for a recursive type are out of reach without a type walk.
-  *
-  * To upstream this form: take this one file. Change only its `package` line to
-  * `org.apache.spark.sql.catalyst.encoders` and follow `docs/scala3-encoder/UPSTREAMING.md`. There
-  * are no `protocatalyst.*` dependencies; a build guard (the `dropInGuard` module) compiles this
-  * file under that exact package, on a Spark-only classpath, on every build to keep that true.
+  * The file depends only on Spark and the standard library. To upstream it, change the `package`
+  * line to `org.apache.spark.sql.catalyst.encoders` (`docs/scala3-encoder/UPSTREAMING.md`). The
+  * `dropInGuard` module compiles it that way on every build.
   */
 object AgnosticDerivation:
 
-  /** Derive `AgnosticEncoder[T]` for a product (case class / tuple) or sum (Scala 3 enum) from its
-    * `Mirror` — no `TypeTag`, no reflection. Leaf types resolve through the `given`s below. With
-    * this form upstream, this is the entry `ExpressionEncoder.apply[T]()` would call in place of
-    * `encoderFor`.
+  /** Derive `AgnosticEncoder[T]`. Upstream, `ExpressionEncoder.apply[T]()` would call this in place
+    * of `encoderFor`.
+    *
+    * A case class, tuple or Scala 3 enum derives from its `Mirror`, and a `given` for `T` itself is
+    * ignored, so `given AgnosticEncoder[Foo] = deriveAgnosticEncoder[Foo]` is safe. `Option`,
+    * collections and Java enums also have a `Mirror`, but they are not products to Spark, so they
+    * use the `given`s below, like every other type.
     */
-  inline def deriveAgnosticEncoder[T](using m: Mirror.Of[T]): AgnosticEncoder[T] =
-    inline m match
+  inline def deriveAgnosticEncoder[T]: AgnosticEncoder[T] =
+    summonFrom {
+      case _: (T <:< Nothing) =>
+        error("Cannot derive an AgnosticEncoder for Nothing. Is the type argument missing?")
+      case _: (T <:< (Option[Any] | Iterable[Any] | AnyJavaEnum)) => summonAgnostic[T]
       case p: Mirror.ProductOf[T] => deriveProduct[T](p, summonInline[ClassTag[T]])
       case s: Mirror.SumOf[T]     => deriveSum[T](s, summonInline[ClassTag[T]])
+      case _                      => summonAgnostic[T]
+    }
 
-  /** Resolve a leaf `given` if one exists, otherwise derive a product / sum via its `Mirror`. Used
-    * for fields and for the `Option`/collection/`Map` `inline given`s' *element* — so a collection
-    * of a case class derives that element (which has no summonable given).
-    */
+  // An alias, because a `?` written in a `summonFrom` pattern never matches.
+  private type AnyJavaEnum = java.lang.Enum[?]
+
+  /** The encoder of a field or element: a `given` if there is one, otherwise the `Mirror`. */
   private inline def summonAgnostic[T]: AgnosticEncoder[T] =
     summonFrom {
       case enc: AgnosticEncoder[T] => enc
@@ -88,17 +80,16 @@ object AgnosticDerivation:
 
   // === Product (case class / tuple) ===
 
-  // Each product's fields, and each further 16 fields of a wide one, are built in a local method
-  // of their own: expanded in place, a wide or nested type would hit the JVM's 64 KB method limit.
+  // Fields are built in local methods, so a wide or nested type stays under the JVM's 64 KB method
+  // limit.
   private inline def deriveProduct[T](m: Mirror.ProductOf[T], ct: ClassTag[T]): AgnosticEncoder[T] =
     def fields(): List[EncoderField] = deriveFields[m.MirroredElemTypes, m.MirroredElemLabels]
-    // A UDT replaces the struct, so the fields are built only when there is none.
+    // A UDT replaces the struct, so fields are built only when there is none.
     val udt = udtOf(ct)
     if udt != null then udt else product(ct, fields())
 
-  // The two facts a `Mirror` does not carry are read from the runtime class, as Spark's `encoderFor`
-  // reads them: whether the class is a UDT (`@SQLUserDefinedType`, or registered in
-  // `UDTRegistration`), and the outer pointer of a member class of a class.
+  // A `Mirror` does not say whether a class is a UDT or needs an outer pointer. Both are read
+  // from the runtime class, as `encoderFor` does.
 
   private def udtOf[T](ct: ClassTag[T]): AgnosticEncoder[T] | Null =
     val facts = classFacts.get(ct.runtimeClass)
@@ -120,9 +111,7 @@ object AgnosticDerivation:
   private def newUdt(cls: Class[?]): UserDefinedType[Any] =
     cls.getConstructor().newInstance().asInstanceOf[UserDefinedType[Any]]
 
-  /** What `udtOf` and `product` ask of a class. None of it can change, so each class is inspected
-    * once.
-    */
+  /** Facts about a class that cannot change, so each class is inspected once. */
   private final class ClassFacts(cls: Class[?]):
     val sparkName: String = scalaName(cls)
     val annotatedUdt: Class[?] | Null =
@@ -130,8 +119,8 @@ object AgnosticDerivation:
       if annotation == null then null else annotation.udt()
     val hasOuter: Boolean = cls.isMemberClass && !Modifier.isStatic(cls.getModifiers)
 
-  /** The name Spark keys `UDTRegistration` by: Scala's full name, with a `.` where the class name
-    * has the `$` of an enclosing class or object. A `$` that belongs to a name (`A$plusB`) stays.
+  /** The name `UDTRegistration` uses: the Scala full name, with `.` in place of the `$` of an
+    * enclosing class or object. A `$` inside a name (`A$plusB`) stays.
     */
   private def scalaName(cls: Class[?]): String =
     val name = cls.getName
@@ -142,8 +131,7 @@ object AgnosticDerivation:
       if isObject(outer, name) then scalaName(outer).stripSuffix("$") + "." + inOuter
       else scalaName(outer) + "." + inOuter.stripPrefix("$")
 
-  // An object's class has a `$`-suffixed name and either a static `MODULE$` or, for an object in a
-  // class, no instance of its own to hold: the member's name then starts right after that `$`.
+  // An object's class name ends in `$`. A member's name starts right after it.
   private def isObject(cls: Class[?], member: String): Boolean =
     val name = cls.getName
     name.endsWith("$") && (
@@ -154,9 +142,8 @@ object AgnosticDerivation:
   private val classFacts: ClassValue[ClassFacts] = new ClassValue[ClassFacts]:
     override def computeValue(cls: Class[?]): ClassFacts = ClassFacts(cls)
 
-  // Fields are taken 16, then 4 at a time, then the rest at once. One at a time, every field would
-  // be one more nested inline expansion, and a class of about 29 fields would exceed the compiler's
-  // default `-Xmax-inlines` of 32.
+  // Fields are taken 16 at a time, then 4, then the rest. One at a time, each field would add a
+  // nested inline, and about 29 fields would pass the default `-Xmax-inlines` of 32.
   private inline def deriveFields[Types <: Tuple, Labels <: Tuple]: List[EncoderField] =
     inline (erasedValue[Types], erasedValue[Labels]) match
       case (
@@ -200,15 +187,12 @@ object AgnosticDerivation:
         encoderField(fieldName[l0], summonAgnostic[t0]) :: Nil
       case (_: EmptyTuple, _: EmptyTuple) => Nil
 
-  // Field nullability is Spark's authoritative rule — `EncoderField(name, enc, enc.nullable)`,
-  // where `enc.nullable = !isPrimitive` — taken from the lowered child, not a separate flag.
+  // Spark's rule: a field is nullable unless its encoder is primitive.
   private def encoderField(name: String, enc: AgnosticEncoder[?]): EncoderField =
     EncoderField(name, enc, enc.nullable, Metadata.empty)
 
-  /** Spark's field-name check (`SourceVersion.isKeyword`, and `isIdentifier` after
-    * `NameTransformer.encode`; its error `INVALID_JAVA_IDENTIFIER_AS_FIELD_NAME`), moved from run
-    * time to compile time. `encode` escapes every character that cannot occur in a Java identifier,
-    * so the only name it leaves invalid is one whose first character cannot *start* one (`1st`).
+  /** Spark's field-name check (`INVALID_JAVA_IDENTIFIER_AS_FIELD_NAME`), at compile time: no Java
+    * keyword, and no name that starts with a character an identifier cannot start with (`1st`).
     */
   private inline def fieldName[L]: String =
     inline constValue[L] match
@@ -250,9 +234,7 @@ object AgnosticDerivation:
           "encoder model would need to grow; rejected here at compile time.)"
       )
 
-  /** True iff every case of the sum type is a singleton value (an enum case without parameters, or
-    * a `case object`) — exactly the cases that have a `ValueOf`.
-    */
+  /** True if every case is a single value: a parameterless enum case or a `case object`. */
   private transparent inline def allSingletons[Types <: Tuple]: Boolean =
     inline erasedValue[Types] match
       case _: EmptyTuple => true
@@ -276,11 +258,9 @@ object AgnosticDerivation:
       case _: (t *: ts)  =>
         summonInline[ValueOf[t]].value.asInstanceOf[AnyRef] :: singletonValues[ts]
 
-  /** A simple Scala 3 `enum`, or a sealed family of `case object`s, round-trips as a
-    * `TransformingEncoder` over `StringEncoder` whose codec maps each case to its name through a
-    * table of the case values generated at compile time — no `Class.forName`/`getMethod`. Spark's
-    * reflection has no encoder for either, so this DEFINES the behavior (a defined superset, not
-    * parity).
+  /** A simple Scala 3 `enum` or a sealed family of `case object`s is stored as its case name. The
+    * decode table is generated at compile time. Spark's reflection has no encoder for these, so
+    * this goes beyond Spark.
     */
   private def namedValues[T](
       ct: ClassTag[T],
@@ -309,9 +289,8 @@ object AgnosticDerivation:
       if i < 0 then throw new IllegalArgumentException(s"Unknown case name: $out")
       values(i)
 
-  // === Leaf encoders — Scala type → Spark's leaf node ===
-  // The boxed/unboxed split is by type (Int vs java.lang.Integer), exactly as Spark distinguishes
-  // PrimitiveIntEncoder from BoxedIntEncoder.
+  // === Leaf encoders ===
+  // Boxed and unboxed types get different encoders, as in Spark.
 
   given AgnosticEncoder[Boolean] = PrimitiveBooleanEncoder
   given AgnosticEncoder[Byte] = PrimitiveByteEncoder
@@ -321,9 +300,7 @@ object AgnosticDerivation:
   given AgnosticEncoder[Float] = PrimitiveFloatEncoder
   given AgnosticEncoder[Double] = PrimitiveDoubleEncoder
 
-  // Explicit names: a boxed wrapper has the same *simple* name as its primitive (`java.lang.Boolean`
-  // vs `scala.Boolean`), so the compiler-synthesized given names would collide. The types are still
-  // distinct, so resolution picks the right one per field type.
+  // Named, because the names the compiler would give these collide with the primitives' names.
   given boxedBoolean: AgnosticEncoder[java.lang.Boolean] = BoxedBooleanEncoder
   given boxedByte: AgnosticEncoder[java.lang.Byte] = BoxedByteEncoder
   given boxedShort: AgnosticEncoder[java.lang.Short] = BoxedShortEncoder
@@ -334,10 +311,10 @@ object AgnosticDerivation:
 
   given AgnosticEncoder[String] = StringEncoder
   given AgnosticEncoder[Array[Byte]] = BinaryEncoder
-  // Spark maps Scala `Null` to `NullEncoder`, whose JVM class is `java.lang.Void` (hence the cast,
-  // which `encoderFor`'s own `asInstanceOf[AgnosticEncoder[T]]` also makes). A `java.lang.Void`
-  // field has no encoder, as in Spark.
+  // Spark maps `Null` to `NullEncoder`, with the same cast. `java.lang.Void` has no encoder.
   given AgnosticEncoder[Null] = NullEncoder.asInstanceOf[AgnosticEncoder[Null]]
+  // `Nothing` is the element type of `None` and `Nil`.
+  given AgnosticEncoder[Nothing] = NullEncoder.asInstanceOf[AgnosticEncoder[Nothing]]
 
   given scalaDecimal: AgnosticEncoder[BigDecimal] = ScalaDecimalEncoder(DecimalType(38, 18))
   given AgnosticEncoder[BigInt] = ScalaBigIntEncoder
@@ -366,8 +343,7 @@ object AgnosticDerivation:
   given javaEnum[E <: java.lang.Enum[E]](using ct: ClassTag[E]): AgnosticEncoder[E] =
     JavaEnumEncoder(ct)
 
-  // Beyond-Spark extensions (Spark's reflection rejects these outright): lossless String-backed
-  // TransformingEncoders, mirroring AgnosticEncoderBridge.
+  // Beyond Spark, which rejects these: stored as strings, as `AgnosticEncoderBridge` does.
   given AgnosticEncoder[java.util.UUID] =
     stringBacked(classTag[java.util.UUID], _.toString, s => java.util.UUID.fromString(s))
   given AgnosticEncoder[java.time.OffsetDateTime] =
@@ -400,23 +376,20 @@ object AgnosticDerivation:
     )
       .asInstanceOf[AgnosticEncoder[T]]
 
-  // === Option / collections / Map — inline givens resolving the element through `summonAgnostic` ===
-  // (so the element may be a case class, which has no summonable given). `containsNull` /
-  // `valueContainsNull` follow the element/value encoder's `.nullable` — Spark's rule.
+  // === Option / collections / Map ===
+  // The element goes through `summonAgnostic`, so it may be a case class. `containsNull` follows
+  // the element encoder's `nullable`, as in Spark.
 
   inline given optionAgnostic[T]: AgnosticEncoder[Option[T]] =
     OptionEncoder(summonAgnostic[T])
-  // Spark dispatches on any `Option` subtype. Without these, `Some` and `None` would derive from
-  // their own `Mirror`s, as structs.
+  // Spark treats any `Option` subtype as an option. Without these, `Some` and `None` would
+  // derive from their `Mirror`s, as structs.
   inline given someAgnostic[T]: AgnosticEncoder[Some[T]] =
     OptionEncoder(summonAgnostic[T]).asInstanceOf[AgnosticEncoder[Some[T]]]
   given AgnosticEncoder[None.type] =
     OptionEncoder(NullEncoder).asInstanceOf[AgnosticEncoder[None.type]]
 
-  // Spark dispatches on *any* `scala.collection.Seq`/`Set` subtype (`List`, `IndexedSeq`,
-  // `ArrayBuffer`, `ListSet`, …) and on any immutable `Map` subtype, with the type's own runtime
-  // class. (Spark falls back to `collection.Seq`/`Set` when the companion has no `newBuilder`; every
-  // standard collection has one, so the fallback only matters for a hand-written subclass.)
+  // Spark accepts any `Seq`, `Set` or immutable `Map` subtype and keeps the type's own class.
   inline given seqAgnostic[C[x] <: scala.collection.Seq[x], T]: AgnosticEncoder[C[T]] =
     iterable(summonAgnostic[T], summonInline[ClassTag[C[T]]])
   inline given setAgnostic[C[x] <: scala.collection.Set[x], T]: AgnosticEncoder[C[T]] =
