@@ -148,8 +148,9 @@ conventions for a Scala-3 build are Spark's to decide; everything else is concre
 ### Step 1 — drop the file into `sql-api`
 
 Place the chosen file in the **`sql-api`** module (where `AgnosticEncoder` already lives),
-package **`org.apache.spark.sql.catalyst.encoders`**, as a **Scala-3-only** source. The *only* edit to
-the file is its package line:
+package **`org.apache.spark.sql.catalyst.encoders`**, as a **Scala-3-only** source. To build
+against 4.3.0, the *only* edit to the file is its package line. For Spark master, apply
+`tools/spark-master/derivation.patch` instead, which also adds master's UUID and FILE types (Step 5):
 
 ```diff
 - package protocatalyst.encoder.spark
@@ -272,18 +273,22 @@ taken into Spark with the derivation; its header says what to change. The other 
 
 What it showed (2026-12-31, also run against Spark master `d80ba287`):
 
-- The quoted form passes every case. The `Mirror` form cannot derive 32 of the 140 value cases (value
+- The quoted form passes every case. The `Mirror` form cannot derive 32 of the 148 value cases (value
   classes, `scala.Enumeration`, UDTs, a companion-built trait).
 - Spark's SPARK-40385 case (`ScroogeLikeExample`) fails on unpatched Spark in interpreted mode, for
   either form, until `findConstructor` stops using Scala 2 reflection (§4). So that change is needed
   for Spark's own suite to pass on Scala 3.
 - Two of Spark's tests expect a run-time error (a field of type `Any`, a trait with no usable
   companion `apply`). These are compile errors now, so the tests need a Scala 3 version.
-- Master has two leaves the drop-ins lack: `UuidEncoder` (when `isUuidTypeEnabled`, and no UDT is
-  registered for `UUID`) and `FileRefEncoder`. Neither exists in 4.3.0. The drop-ins store a `UUID` as
-  a string, and also accept `OffsetDateTime` and `ZonedDateTime`, which Spark rejects.
-- `registeredUdtEncoder` should call Spark's private `ExecutionErrors.cannotFindEncoderForTypeError`
-  once it is in Spark's tree, a second edit after the package line. (In this repo the same property is checked, for
+- Master has two leaves that 4.3.0 lacks: `UuidEncoder` (when `isUuidTypeEnabled`, and no UDT is
+  registered for `UUID`) and `FileRefEncoder`. `tools/spark-master/derivation.patch` adds both to both
+  forms, and `MasterTypesSuite` there tests them on master. The patch is the whole edit for Spark's
+  tree: the package line, these two leaves, and Spark's private
+  `ExecutionErrors.cannotFindEncoderForTypeError`.
+- The drop-ins also accept `OffsetDateTime` and `ZonedDateTime`, as strings. Spark rejects them, so
+  decide whether to keep them.
+
+(In this repo the same property is checked, for
 each form, by `AgnosticDerivationSpec` / `QuotedAgnosticDerivationSpec` — the derived encoder is
 structurally identical to goldens generated from Spark's reflective `ScalaReflection.encoderFor` —
 `RowBytesParitySpec` (same `UnsafeRow` bytes), and round-trip tests (`ExecutionWallSpec`, the same corpus
@@ -296,7 +301,7 @@ exactly how `Dataset[T]` uses an encoder: `ExpressionEncoder(enc).resolveAndBind
 
 | Change | Spark module | Size |
 |---|---|---|
-| Add `QuotedAgnosticDerivation.scala` or `AgnosticDerivation.scala` (rename package only) | `sql-api` | one file (~355 or ~280 code lines) |
+| Add `QuotedAgnosticDerivation.scala` or `AgnosticDerivation.scala` (with `tools/spark-master/derivation.patch`) | `sql-api` | one file (~355 or ~280 code lines) |
 | Wire `ExpressionEncoder.apply[T]()` → `deriveAgnosticEncoder[T]` (Scala 3) | `catalyst` | a few lines |
 | ~~De-reflect `ScalaReflection` (#25896)~~ — **upstream: [SPARK-57548]** | `sql-api` | 2 lines, already landed on master |
 | Drop the `~16` `TypeTag` bounds (forced by Scala 3) | `sql-api` / `catalyst` / `sql-core` | enumerable |

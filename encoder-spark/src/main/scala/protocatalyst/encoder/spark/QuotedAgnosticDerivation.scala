@@ -107,7 +107,8 @@ object QuotedAgnosticDerivation:
       TypeRepr.of[Geography] -> any('{ DEFAULT_GEOGRAPHY_ENCODER }),
       TypeRepr.of[Geometry] -> any('{ DEFAULT_GEOMETRY_ENCODER }),
       TypeRepr.of[Row] -> any('{ UnboundRowEncoder }),
-      // Beyond Spark, which rejects these: stored as strings, as `AgnosticDerivation` does.
+      // Beyond Spark, which rejects these unless a UDT is registered: stored as strings, as
+      // `AgnosticDerivation` does.
       TypeRepr.of[java.util.UUID] -> any('{ uuidEncoder }),
       TypeRepr.of[java.time.OffsetDateTime] -> any('{ offsetDateTimeEncoder }),
       TypeRepr.of[java.time.ZonedDateTime] -> any('{ zonedDateTimeEncoder })
@@ -379,15 +380,26 @@ object QuotedAgnosticDerivation:
 
   // === Called by the generated code. Public only because the macro expands at the call site. ===
 
-  val uuidEncoder: AgnosticEncoder[java.util.UUID] =
+  def uuidEncoder: AgnosticEncoder[java.util.UUID] = registeredOr(uuidString)
+  def offsetDateTimeEncoder: AgnosticEncoder[java.time.OffsetDateTime] =
+    registeredOr(offsetDateTimeString)
+  def zonedDateTimeEncoder: AgnosticEncoder[java.time.ZonedDateTime] =
+    registeredOr(zonedDateTimeString)
+
+  private def registeredOr[T](enc: AgnosticEncoder[T]): AgnosticEncoder[T] =
+    val name = enc.clsTag.runtimeClass.getName
+    if UDTRegistration.exists(name) then registeredUdtEncoder(name).asInstanceOf[AgnosticEncoder[T]]
+    else enc
+
+  private val uuidString: AgnosticEncoder[java.util.UUID] =
     stringBacked(ClassTag(classOf[java.util.UUID]), _.toString, java.util.UUID.fromString)
-  val offsetDateTimeEncoder: AgnosticEncoder[java.time.OffsetDateTime] =
+  private val offsetDateTimeString: AgnosticEncoder[java.time.OffsetDateTime] =
     stringBacked(
       ClassTag(classOf[java.time.OffsetDateTime]),
       _.toString,
       java.time.OffsetDateTime.parse
     )
-  val zonedDateTimeEncoder: AgnosticEncoder[java.time.ZonedDateTime] =
+  private val zonedDateTimeString: AgnosticEncoder[java.time.ZonedDateTime] =
     stringBacked(
       ClassTag(classOf[java.time.ZonedDateTime]),
       _.toString,

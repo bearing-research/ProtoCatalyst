@@ -343,16 +343,28 @@ object AgnosticDerivation:
   given javaEnum[E <: java.lang.Enum[E]](using ct: ClassTag[E]): AgnosticEncoder[E] =
     JavaEnumEncoder(ct)
 
-  // Beyond Spark, which rejects these: stored as strings, as `AgnosticEncoderBridge` does.
-  given AgnosticEncoder[java.util.UUID] =
+  // Beyond Spark, which rejects these unless a UDT is registered: stored as strings, as
+  // `AgnosticEncoderBridge` does. `DummyImplicit` makes each a method, so the registry is read at
+  // every derivation.
+  given uuid(using DummyImplicit): AgnosticEncoder[java.util.UUID] = registeredOr(uuidString)
+  given offsetDateTime(using DummyImplicit): AgnosticEncoder[java.time.OffsetDateTime] =
+    registeredOr(offsetDateTimeString)
+  given zonedDateTime(using DummyImplicit): AgnosticEncoder[java.time.ZonedDateTime] =
+    registeredOr(zonedDateTimeString)
+
+  private def registeredOr[T](enc: AgnosticEncoder[T]): AgnosticEncoder[T] =
+    val udt = udtOf(enc.clsTag)
+    if udt != null then udt else enc
+
+  private val uuidString: AgnosticEncoder[java.util.UUID] =
     stringBacked(classTag[java.util.UUID], _.toString, s => java.util.UUID.fromString(s))
-  given AgnosticEncoder[java.time.OffsetDateTime] =
+  private val offsetDateTimeString: AgnosticEncoder[java.time.OffsetDateTime] =
     stringBacked(
       classTag[java.time.OffsetDateTime],
       _.toString,
       s => java.time.OffsetDateTime.parse(s)
     )
-  given AgnosticEncoder[java.time.ZonedDateTime] =
+  private val zonedDateTimeString: AgnosticEncoder[java.time.ZonedDateTime] =
     stringBacked(
       classTag[java.time.ZonedDateTime],
       _.toString,

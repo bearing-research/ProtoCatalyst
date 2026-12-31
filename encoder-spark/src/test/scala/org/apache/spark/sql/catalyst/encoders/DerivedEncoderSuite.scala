@@ -17,6 +17,7 @@
 
 package org.apache.spark.sql.catalyst.encoders
 
+import java.io.{ByteArrayInputStream, ByteArrayOutputStream, ObjectInputStream, ObjectOutputStream}
 import java.math.BigInteger
 import java.sql.{Date, Timestamp}
 import java.time.LocalTime
@@ -28,18 +29,27 @@ import scala.compiletime.testing.{Error, typeCheckErrors}
 import scala.reflect.ClassTag
 
 import org.apache.spark.sql.Row
+import org.apache.spark.sql.catalyst.analysis.SimpleAnalyzer
 import org.apache.spark.sql.catalyst.encoders.AgnosticEncoders._
-import org.apache.spark.sql.catalyst.expressions.objects.{AssertNotNull, NewInstance}
+import org.apache.spark.sql.catalyst.expressions.objects.{AssertNotNull, MapObjects, NewInstance}
 import org.apache.spark.sql.catalyst.expressions.{
+  AttributeReference,
   CodegenObjectFactoryMode,
   CreateNamedStruct,
   Expression,
   If
 }
-import org.apache.spark.sql.catalyst.{DeserializerBuildHelper, SerializerBuildHelper}
+import org.apache.spark.sql.catalyst.plans.logical.{CatalystSerde, LocalRelation}
+import org.apache.spark.sql.catalyst.{
+  CatalystTypeConverters,
+  DeserializerBuildHelper,
+  InternalRow,
+  SerializerBuildHelper
+}
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types._
 import org.apache.spark.unsafe.types.CalendarInterval
+import org.apache.spark.{SparkArithmeticException, SparkRuntimeException}
 import org.scalatest.funsuite.AnyFunSuite
 
 import protocatalyst.encoder.spark.AgnosticDerivation.{deriveAgnosticEncoder => mirror, given}
@@ -51,9 +61,10 @@ import protocatalyst.encoder.spark.QuotedAgnosticDerivation.{deriveAgnosticEncod
   * The cases come from `ExpressionEncoderSuite`, `ScalaReflectionSuite` and
   * `EncoderErrorMessageSuite`, with their names, values and expected schemas unchanged, so a
   * difference from Spark is a failure here. Cases that build an encoder without deriving it (Kryo,
-  * `Encoders.tuple`, `TransformingEncoder`, decimal overflow) are left out. As in Spark, each value
-  * is encoded and decoded with generated code and again with the interpreter, except the cases
-  * Spark itself marks `useFallback`.
+  * `Encoders.tuple`, `TransformingEncoder`, a `Row` schema) are left out, and so are Spark's checks
+  * that Scala 2 reflection does not leak. As in Spark, each value is encoded and decoded with
+  * generated code and again with the interpreter, except the cases Spark itself marks
+  * `useFallback`.
   *
   * A `test` runs for both forms. A `quotedOnly` test covers a type that the `Mirror` form cannot
   * derive (`DERIVATION_COMPARISON.md` §1c).
@@ -79,7 +90,8 @@ class DerivedEncoderSuite extends AnyFunSuite {
       testName: String,
       encoder: () => AgnosticEncoder[T],
       input: T,
-      useFallback: Boolean
+      useFallback: Boolean,
+      serializable: Boolean
   ): Unit = {
     val modes =
       if (useFallback) Seq(CodegenObjectFactoryMode.FALLBACK)
@@ -92,6 +104,8 @@ class DerivedEncoderSuite extends AnyFunSuite {
           SQLConf.TIME_TYPE_ENABLED.key -> "true"
         ) {
           val enc = ExpressionEncoder(encoder())
+          if (serializable) checkSerializable(enc)
+          checkAnalysis(enc)
           val row = enc.createSerializer().apply(input)
           val back = enc.resolveAndBind().createDeserializer().apply(row)
           val same = (input, back) match {
@@ -109,26 +123,59 @@ class DerivedEncoderSuite extends AnyFunSuite {
     }
   }
 
+  /** Encoders are sent to executors. Spark's suite cleans a closure over the encoder, which does
+    * not serialize it when no `SparkEnv` is running, so this is stricter.
+    */
+  private def checkSerializable(enc: ExpressionEncoder[?]): Unit = {
+    val bytes = new ByteArrayOutputStream
+    new ObjectOutputStream(bytes).writeObject(enc)
+    val in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray)) {
+      override def resolveClass(desc: java.io.ObjectStreamClass): Class[?] =
+        try Class.forName(desc.getName, false, classOf[DerivedEncoderSuite].getClassLoader)
+        catch { case _: ClassNotFoundException => super.resolveClass(desc) }
+    }
+    assert(in.readObject().asInstanceOf[ExpressionEncoder[?]].schema === enc.schema)
+  }
+
+  /** Spark's check that a serialize and deserialize plan resolves (`assertAnalysisSuccess`). */
+  private def checkAnalysis[T](enc: ExpressionEncoder[T]): Unit = {
+    given ExpressionEncoder[T] = enc
+    val attr = AttributeReference("obj", enc.deserializer.dataType)()
+    val plan = CatalystSerde.deserialize[T](CatalystSerde.serialize[T](LocalRelation(attr)))
+    SimpleAnalyzer.checkAnalysis(SimpleAnalyzer.execute(plan))
+  }
+
   private inline def encodeDecodeTest[T](
       input: T,
       testName: String,
-      useFallback: Boolean = false
+      useFallback: Boolean = false,
+      serializable: Boolean = true
   ): Unit = {
-    checkRoundTrip(s"$testName, quoted", () => quoted[T], input, useFallback)
-    checkRoundTrip(s"$testName, mirror", () => mirror[T], input, useFallback)
+    checkRoundTrip(s"$testName, quoted", () => quoted[T], input, useFallback, serializable)
+    checkRoundTrip(s"$testName, mirror", () => mirror[T], input, useFallback, serializable)
   }
 
   private inline def quotedOnlyTest[T](
       input: T,
       testName: String,
-      useFallback: Boolean = false
+      useFallback: Boolean = false,
+      serializable: Boolean = true
   ): Unit =
-    checkRoundTrip(s"$testName, quoted", () => quoted[T], input, useFallback)
+    checkRoundTrip(s"$testName, quoted", () => quoted[T], input, useFallback, serializable)
 
   private var products = 0
-  private inline def productTest[T <: Product](input: T, useFallback: Boolean = false): Unit = {
+  private inline def productTest[T <: Product](
+      input: T,
+      useFallback: Boolean = false,
+      serializable: Boolean = true
+  ): Unit = {
     products += 1
-    encodeDecodeTest(input, s"product $products ${input.getClass.getSimpleName}", useFallback)
+    encodeDecodeTest(
+      input,
+      s"product $products ${input.getClass.getSimpleName}",
+      useFallback,
+      serializable
+    )
   }
 
   private def checkSchema(enc: AgnosticEncoder[?], expected: Schema): Unit =
@@ -223,10 +270,15 @@ class DerivedEncoderSuite extends AnyFunSuite {
 
   // test product encoders
   case class InnerClass(i: Int)
-  productTest(InnerClass(1))
-  encodeDecodeTest(Array(InnerClass(1)), "array of inner class")
+  // The encoder holds its outer object, this suite, which is not serializable.
+  productTest(InnerClass(1), serializable = false)
+  encodeDecodeTest(Array(InnerClass(1)), "array of inner class", serializable = false)
 
-  encodeDecodeTest(Array(Option(InnerClass(1))), "array of optional inner class")
+  encodeDecodeTest(
+    Array(Option(InnerClass(1))),
+    "array of optional inner class",
+    serializable = false
+  )
 
   // holder class to trigger Class.getSimpleName issue
   object MalformedClassObject extends Serializable {
@@ -421,6 +473,120 @@ class DerivedEncoderSuite extends AnyFunSuite {
   encodeDecodeTest(mutable.LinkedHashMap(1L -> "a"), "mutable LinkedHashMap")
   encodeDecodeTest(mutable.Map(1 -> "a"), "mutable map")
   encodeDecodeTest(scala.collection.Map(1 -> IntAndString(1, "a")), "scala.collection.Map")
+
+  // Scala / Java big decimals
+
+  private val limit = "9".repeat(20) + "." + "9".repeat(18)
+  encodeDecodeTest(BigDecimal(limit), "scala decimal within precision/scale limit")
+  encodeDecodeTest(new java.math.BigDecimal(limit), "java decimal within precision/scale limit")
+  encodeDecodeTest(-BigDecimal(limit), "negative scala decimal within precision/scale limit")
+  encodeDecodeTest(
+    new java.math.BigDecimal(limit).negate,
+    "negative java decimal within precision/scale limit"
+  )
+
+  private val over = "1".repeat(21)
+  overflowTest(BigDecimal(over), "scala big decimal")
+  overflowTest(new java.math.BigDecimal(over), "java big decimal")
+  overflowTest(-BigDecimal(over), "negative scala big decimal")
+  overflowTest(new java.math.BigDecimal(over).negate, "negative java big decimal")
+  overflowTest(BigDecimal(over + ".123"), "scala big decimal with fractional part")
+  overflowTest(new java.math.BigDecimal(over + ".123"), "java big decimal with fractional part")
+  overflowTest(
+    BigDecimal(over + "." + "9999".repeat(100)),
+    "scala big decimal with long fractional part"
+  )
+  overflowTest(
+    new java.math.BigDecimal(over + "." + "9999".repeat(100)),
+    "java big decimal with long fractional part"
+  )
+
+  // Scala / Java big integers
+
+  encodeDecodeTest(BigInt("9".repeat(38)), "scala big integer within precision limit")
+  encodeDecodeTest(new BigInteger("9".repeat(38)), "java big integer within precision limit")
+  encodeDecodeTest(-BigInt("9".repeat(38)), "negative scala big integer within precision limit")
+  encodeDecodeTest(
+    new BigInteger("9".repeat(38)).negate(),
+    "negative java big integer within precision limit"
+  )
+
+  overflowTest(BigInt("1".repeat(39)), "scala big int")
+  overflowTest(new BigInteger("1".repeat(39)), "java big integer")
+  overflowTest(-BigInt("1".repeat(39)), "negative scala big int")
+  overflowTest(new BigInteger("1".repeat(39)).negate, "negative java big integer")
+  overflowTest(BigInt("9".repeat(100)), "scala very large big int")
+  overflowTest(new BigInteger("9".repeat(100)), "java very big int")
+
+  private inline def overflowTest[T](value: T, testName: String): Unit = {
+    checkOverflow(s"$testName, quoted", () => quoted[T], value)
+    checkOverflow(s"$testName, mirror", () => mirror[T], value)
+  }
+
+  private def checkOverflow[T](name: String, encoder: () => AgnosticEncoder[T], value: T): Unit =
+    Seq(true, false).foreach { ansiEnabled =>
+      test(s"overflowing $name, ansiEnabled=$ansiEnabled") {
+        withConf(SQLConf.ANSI_ENABLED.key -> ansiEnabled.toString) {
+          val enc = ExpressionEncoder(encoder())
+          val toRow = enc.createSerializer()
+          if (ansiEnabled) {
+            val e = intercept[RuntimeException](toRow(value))
+            assert(e.getMessage.contains("Failed to encode a value of the expressions:"))
+            assert(e.getCause.getClass === classOf[SparkArithmeticException])
+          } else {
+            val back = enc.resolveAndBind().createDeserializer().apply(toRow(value))
+            assert(back === null)
+          }
+        }
+      }
+    }
+
+  test("null check for map key: String") {
+    forms[Map[String, Int]].foreach(enc => checkNullKey(enc, Map(("a", 1), (null, 2))))
+  }
+
+  test("null check for map key: Integer") {
+    forms[Map[Integer, String]].foreach { enc =>
+      checkNullKey(enc, Map((Integer.valueOf(1), "a"), (null, "b")))
+    }
+  }
+
+  private def checkNullKey[T](enc: AgnosticEncoder[T], value: T): Unit = {
+    val toRow = ExpressionEncoder(enc).createSerializer()
+    val e = intercept[SparkRuntimeException](toRow(value))
+    assert(e.getCause.asInstanceOf[SparkRuntimeException].getCondition === "NULL_MAP_KEY")
+  }
+
+  test("nullable of encoder schema") {
+    def checkNullable(encoders: Seq[AgnosticEncoder[?]])(nullable: Boolean*): Unit =
+      encoders.foreach { enc =>
+        assert(ExpressionEncoder(enc).schema.map(_.nullable) === nullable.toSeq)
+      }
+
+    checkNullable(forms[Int])(false)
+    checkNullable(forms[Option[Int]])(true)
+    checkNullable(forms[java.lang.Integer])(true)
+    checkNullable(forms[String])(true)
+
+    checkNullable(forms[(String, Int)])(true, false)
+    checkNullable(forms[(Int, java.lang.Long)])(false, true)
+
+    checkNullable(forms[(Int, (String, Int))])(false, true)
+    forms[(Int, (String, Int))].foreach { enc =>
+      val nested = ExpressionEncoder(enc).schema(1).dataType.asInstanceOf[StructType]
+      assert(nested.map(_.nullable) === Seq(true, false))
+    }
+  }
+
+  test("nullable of encoder serializer") {
+    def checkNullable(encoders: Seq[AgnosticEncoder[?]])(nullable: Boolean): Unit =
+      encoders.foreach(enc => assert(ExpressionEncoder(enc).objSerializer.nullable === nullable))
+
+    checkNullable(forms[Int])(false)
+    checkNullable(forms[Option[Int]])(true)
+    checkNullable(forms[java.lang.Integer])(true)
+    checkNullable(forms[String])(true)
+  }
 
   // === Schemas, from ScalaReflectionSuite ===
 
@@ -720,6 +886,90 @@ class DerivedEncoderSuite extends AnyFunSuite {
       assert(serializerFor(enc).dataType == serialized)
       assert(deserializerFor(enc).dataType == ObjectType(cls))
     }
+
+  private def checkConverted[T](
+      encoders: Seq[AgnosticEncoder[T]],
+      data: T,
+      row: InternalRow
+  ): Unit =
+    encoders.foreach { enc =>
+      assert(CatalystTypeConverters.createToCatalystConverter(enc.dataType)(data) === row)
+    }
+
+  test("convert PrimitiveData to catalyst") {
+    checkConverted(
+      forms[PrimitiveData],
+      PrimitiveData(1, 1, 1, 1, 1, 1, true),
+      InternalRow(1, 1.toLong, 1.toDouble, 1.toFloat, 1.toShort, 1.toByte, true)
+    )
+  }
+
+  test("convert Option[Product] to catalyst") {
+    checkConverted(
+      forms[OptionalData],
+      OptionalData(
+        Some(2),
+        Some(2),
+        Some(2),
+        Some(2),
+        Some(2),
+        Some(2),
+        Some(true),
+        Some(PrimitiveData(1, 1, 1, 1, 1, 1, true)),
+        Some(new CalendarInterval(1, 2, 3))
+      ),
+      InternalRow(
+        2,
+        2.toLong,
+        2.toDouble,
+        2.toFloat,
+        2.toShort,
+        2.toByte,
+        true,
+        InternalRow(1, 1, 1, 1, 1, 1, true),
+        new CalendarInterval(1, 2, 3)
+      )
+    )
+  }
+
+  test("convert None to catalyst") {
+    checkConverted(
+      forms[OptionalData],
+      OptionalData(None, None, None, None, None, None, None, None, None),
+      InternalRow(null, null, null, null, null, null, null, null, null)
+    )
+  }
+
+  test("infer schema from case class with multiple constructors") {
+    forms[MultipleConstructorsData].foreach { enc =>
+      assert(enc.schema.fieldNames.toSeq === Seq("a", "b", "c"))
+      assert(enc.schema.map(_.dataType) === Seq(IntegerType, StringType, DoubleType))
+    }
+  }
+
+  test("SPARK-15062: Get correct serializer for List[_]") {
+    forms[List[Int]].foreach { enc =>
+      assert(serializerFor(enc).asInstanceOf[MapObjects].customCollectionCls.isEmpty)
+    }
+  }
+
+  test("SPARK-27625: annotated data types") {
+    checkTypes(
+      forms[FooWithAnnotation],
+      StructType(Seq(StructField("f1", StringType), StructField("f2", StringType))),
+      classOf[FooWithAnnotation]
+    )
+  }
+
+  test("SPARK-32585: Support scala enumeration in ScalaReflection") {
+    checkTypes(
+      Seq(quoted[FooClassWithEnum]),
+      StructType(
+        Seq(StructField("i", IntegerType, false), StructField("e", StringType, true))
+      ),
+      classOf[FooClassWithEnum]
+    )
+  }
 
   test("serialize and deserialize arbitrary sequence types") {
     val ints = ArrayType(IntegerType, containsNull = false)
