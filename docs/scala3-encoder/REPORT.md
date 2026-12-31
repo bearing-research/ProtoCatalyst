@@ -1066,8 +1066,8 @@ byte goldens; 22 and 24 since `LocalTime` joined) found gaps in the `Mirror` for
 Benchmarks on the cited pod (RunPod `cpu5c`, EPYC 4564P; Spark 4.3.0, Scala 3.9.0), single-threaded
 `Lineitem`: Spark 4,767 ops/s, Mirror 11.5 M (2,410×), quoted 18.4 M (3,850×). The quoted form is
 faster on every run so far (on the EPYC 9575F, 6,190× against 3,950× on a quiet host). It also
-compiles in under half the Mirror form's `scalac` time per type (~5.4 vs ~12 ms warm), with ~30%
-less bytecode per call site.
+compiles in under half the Mirror form's `scalac` time per type (~5.4 vs ~12 ms warm), with ~10%
+less bytecode per call site (re-measured after the 2026-12-29 fixes; the timings predate them).
 
 **The quoted form is the stronger upstream candidate:** it matches Spark everywhere the corpus
 looks, its failures are Spark's, and it costs less on both axes. The `Mirror` form remains the

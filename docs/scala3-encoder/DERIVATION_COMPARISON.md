@@ -66,7 +66,7 @@ the byte golden and a round-trip through Spark's ser/deser.
 | A field named with a Java keyword was accepted (Spark: `INVALID_JAVA_IDENTIFIER_AS_FIELD_NAME`) | compile error with Spark's error class and the field name (an `inline match` on the label) |
 
 Runtime cost of the fixes: none on the benchmarked shapes. Allocation per TPC-H encoder is
-unchanged (§3), and bytecode per call site is unchanged.
+unchanged (§3), and bytecode per call site was unchanged at the time.
 
 ### 1b. Fixed on 2026-12-29 (both forms)
 A second review ran more shapes through Spark 4.3.0's reflective `encoderFor` on Scala 2.13 and
@@ -180,11 +180,11 @@ a stock session with each form's encoders, and one over B-only shapes.
 
 ## 3. Benchmarks
 
-**These figures predate the changes in §1b.** A quick check on a shared 4-vCPU container
-(2026-12-29, not citable) compared both versions of each form. Allocation was unchanged (1,056 B for
-`Lineitem`), and so were run time and warm `scalac` time, within noise. Bytecode for 50 call sites
-fell 11% for A and rose 15% for B, so B's advantage
-there narrowed from about 30% to about 8% (the 1,157 B against 1,656 B below). The next pod run should replace this section.
+**The timings predate the changes in §1b; the bytecode figures do not.** Bytecode per call site
+does not depend on the machine, so it was re-measured on the merged code (2026-12-30, same harness,
+N=100): A went from 1,656 B to 1,473 B and B from 1,157 B to 1,330 B. A quick check on a shared
+4-vCPU container (2026-12-29, not citable) found allocation unchanged (1,056 B for `Lineitem`), and
+run time and warm `scalac` time unchanged within noise. The next pod run should replace the timings.
 
 **Machine.** RunPod `cpu5c` CPU pod (Secure Cloud, EUR-IS-1), 16 vCPU of an AMD EPYC 4564P
 (16 cores / 32 threads, two DDR5 channels). The container's cpuset was not readable, so whether those
@@ -272,11 +272,11 @@ variant (a clean CI build).
 
 | | Bytecode per call site | Warm, N=100 (median / best) | Warm, N=25 (median) | Cold, N=100 (median) |
 |---|---:|---:|---:|---:|
-| A — Mirror | 1,656 B | 11.7 / 11.6 ms | 14.2 ms | 32.9 ms |
-| **B — quoted** | **1,157 B (−30%)** | **5.4 / 5.2 ms** | **7.9 ms** | **20.5 ms** |
+| A — Mirror | 1,473 B | 11.7 / 11.6 ms | 14.2 ms | 32.9 ms |
+| **B — quoted** | **1,330 B (−10%)** | **5.4 / 5.2 ms** | **7.9 ms** | **20.5 ms** |
 | Bridge | 2,075 B | 10.4 / 10.4 ms | 12.7 ms | 30.9 ms |
 
-B compiles in under **half A's time** warm and **~0.6×** cold, and emits ~30% less bytecode per
+B compiles in under **half A's time** warm and **~0.6×** cold, and emits ~10% less bytecode per
 call site. (Scala 3.9.0; on 3.8.1 the quiet 9575F run measured A 9.0 / B 4.4 ms warm and
 31.9 / 20.7 ms cold, and the busy one 10.4 / 5.3 ms and 42.1 / 24.6 ms; same ratios. 3.9.0 emits
 about 1% less bytecode for A and the same for B.) The reason: B makes one direct tree walk, while A runs an implicit search per field
@@ -296,7 +296,7 @@ is the M1's order of magnitude. On this machine every form costs about 5–12 ms
 | Enum / case-object codec | generated value table | generated value table |
 | Run-time allocation / output | 1,056 B, identical tree | 1,056 B, identical tree |
 | Throughput, 1 thread (Lineitem / Mixed) | 11.5 M / 1.93 M ops/s | 18.4 M / 2.26 M ops/s |
-| Bytecode per call site | 1,656 B | 1,157 B |
+| Bytecode per call site | 1,473 B | 1,330 B |
 | Warm scalac per type | ~12 ms | ~5.4 ms |
 | Source size | 293 code lines | 355 code lines |
 | Call-site ceremony | `import …AgnosticDerivation.given` + `Mirror.Of[T]` | none |
