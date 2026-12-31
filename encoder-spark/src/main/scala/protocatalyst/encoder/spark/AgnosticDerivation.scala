@@ -55,21 +55,15 @@ import org.apache.spark.unsafe.types.{CalendarInterval, VariantVal}
   */
 object AgnosticDerivation:
 
-  /** Derive `AgnosticEncoder[T]` for a product (case class / tuple) or sum (Scala 3 enum) from its
-    * `Mirror` — no `TypeTag`, no reflection. Leaf types resolve through the `given`s below. With
-    * this form upstream, this is the entry `ExpressionEncoder.apply[T]()` would call in place of
-    * `encoderFor`.
+  /** Derive `AgnosticEncoder[T]` — no `TypeTag`, no reflection. The root type resolves as a field
+    * does: a `given` below first (leaf types, `Option`, collections, Java enums), then the `Mirror`
+    * of a product (case class / tuple) or sum (Scala 3 enum). So `Option[Int]`, `Seq[A]` and `Int`
+    * derive at the root as they do in Spark. Fields and the elements of the `Option`/collection/
+    * `Map` `inline given`s resolve through this same method, so a collection of a case class
+    * derives that element (which has no summonable given). With this form upstream, this is the
+    * entry `ExpressionEncoder.apply[T]()` would call in place of `encoderFor`.
     */
-  inline def deriveAgnosticEncoder[T](using m: Mirror.Of[T]): AgnosticEncoder[T] =
-    inline m match
-      case p: Mirror.ProductOf[T] => deriveProduct[T](p, summonInline[ClassTag[T]])
-      case s: Mirror.SumOf[T]     => deriveSum[T](s, summonInline[ClassTag[T]])
-
-  /** Resolve a leaf `given` if one exists, otherwise derive a product / sum via its `Mirror`. Used
-    * for fields and for the `Option`/collection/`Map` `inline given`s' *element* — so a collection
-    * of a case class derives that element (which has no summonable given).
-    */
-  private inline def summonAgnostic[T]: AgnosticEncoder[T] =
+  inline def deriveAgnosticEncoder[T]: AgnosticEncoder[T] =
     summonFrom {
       case enc: AgnosticEncoder[T] => enc
       case p: Mirror.ProductOf[T]  => deriveProduct[T](p, summonInline[ClassTag[T]])
@@ -166,38 +160,38 @@ object AgnosticDerivation:
               l13 *: l14 *: l15 *: ls)
           ) =>
         def more(): List[EncoderField] = deriveFields[ts, ls]
-        encoderField(fieldName[l0], summonAgnostic[t0]) ::
-          encoderField(fieldName[l1], summonAgnostic[t1]) ::
-          encoderField(fieldName[l2], summonAgnostic[t2]) ::
-          encoderField(fieldName[l3], summonAgnostic[t3]) ::
-          encoderField(fieldName[l4], summonAgnostic[t4]) ::
-          encoderField(fieldName[l5], summonAgnostic[t5]) ::
-          encoderField(fieldName[l6], summonAgnostic[t6]) ::
-          encoderField(fieldName[l7], summonAgnostic[t7]) ::
-          encoderField(fieldName[l8], summonAgnostic[t8]) ::
-          encoderField(fieldName[l9], summonAgnostic[t9]) ::
-          encoderField(fieldName[l10], summonAgnostic[t10]) ::
-          encoderField(fieldName[l11], summonAgnostic[t11]) ::
-          encoderField(fieldName[l12], summonAgnostic[t12]) ::
-          encoderField(fieldName[l13], summonAgnostic[t13]) ::
-          encoderField(fieldName[l14], summonAgnostic[t14]) ::
-          encoderField(fieldName[l15], summonAgnostic[t15]) ::
+        encoderField(fieldName[l0], deriveAgnosticEncoder[t0]) ::
+          encoderField(fieldName[l1], deriveAgnosticEncoder[t1]) ::
+          encoderField(fieldName[l2], deriveAgnosticEncoder[t2]) ::
+          encoderField(fieldName[l3], deriveAgnosticEncoder[t3]) ::
+          encoderField(fieldName[l4], deriveAgnosticEncoder[t4]) ::
+          encoderField(fieldName[l5], deriveAgnosticEncoder[t5]) ::
+          encoderField(fieldName[l6], deriveAgnosticEncoder[t6]) ::
+          encoderField(fieldName[l7], deriveAgnosticEncoder[t7]) ::
+          encoderField(fieldName[l8], deriveAgnosticEncoder[t8]) ::
+          encoderField(fieldName[l9], deriveAgnosticEncoder[t9]) ::
+          encoderField(fieldName[l10], deriveAgnosticEncoder[t10]) ::
+          encoderField(fieldName[l11], deriveAgnosticEncoder[t11]) ::
+          encoderField(fieldName[l12], deriveAgnosticEncoder[t12]) ::
+          encoderField(fieldName[l13], deriveAgnosticEncoder[t13]) ::
+          encoderField(fieldName[l14], deriveAgnosticEncoder[t14]) ::
+          encoderField(fieldName[l15], deriveAgnosticEncoder[t15]) ::
           more()
       case (_: (t0 *: t1 *: t2 *: t3 *: ts), _: (l0 *: l1 *: l2 *: l3 *: ls)) =>
-        encoderField(fieldName[l0], summonAgnostic[t0]) ::
-          encoderField(fieldName[l1], summonAgnostic[t1]) ::
-          encoderField(fieldName[l2], summonAgnostic[t2]) ::
-          encoderField(fieldName[l3], summonAgnostic[t3]) ::
+        encoderField(fieldName[l0], deriveAgnosticEncoder[t0]) ::
+          encoderField(fieldName[l1], deriveAgnosticEncoder[t1]) ::
+          encoderField(fieldName[l2], deriveAgnosticEncoder[t2]) ::
+          encoderField(fieldName[l3], deriveAgnosticEncoder[t3]) ::
           deriveFields[ts, ls]
       case (_: (t0 *: t1 *: t2 *: EmptyTuple), _: (l0 *: l1 *: l2 *: EmptyTuple)) =>
-        encoderField(fieldName[l0], summonAgnostic[t0]) ::
-          encoderField(fieldName[l1], summonAgnostic[t1]) ::
-          encoderField(fieldName[l2], summonAgnostic[t2]) :: Nil
+        encoderField(fieldName[l0], deriveAgnosticEncoder[t0]) ::
+          encoderField(fieldName[l1], deriveAgnosticEncoder[t1]) ::
+          encoderField(fieldName[l2], deriveAgnosticEncoder[t2]) :: Nil
       case (_: (t0 *: t1 *: EmptyTuple), _: (l0 *: l1 *: EmptyTuple)) =>
-        encoderField(fieldName[l0], summonAgnostic[t0]) ::
-          encoderField(fieldName[l1], summonAgnostic[t1]) :: Nil
+        encoderField(fieldName[l0], deriveAgnosticEncoder[t0]) ::
+          encoderField(fieldName[l1], deriveAgnosticEncoder[t1]) :: Nil
       case (_: (t0 *: EmptyTuple), _: (l0 *: EmptyTuple)) =>
-        encoderField(fieldName[l0], summonAgnostic[t0]) :: Nil
+        encoderField(fieldName[l0], deriveAgnosticEncoder[t0]) :: Nil
       case (_: EmptyTuple, _: EmptyTuple) => Nil
 
   // Field nullability is Spark's authoritative rule — `EncoderField(name, enc, enc.nullable)`,
@@ -338,6 +332,8 @@ object AgnosticDerivation:
   // which `encoderFor`'s own `asInstanceOf[AgnosticEncoder[T]]` also makes). A `java.lang.Void`
   // field has no encoder, as in Spark.
   given AgnosticEncoder[Null] = NullEncoder.asInstanceOf[AgnosticEncoder[Null]]
+  // `Nothing` is the element type of `Option[Nothing]` and `Seq[Nothing]` (`None`, `Nil`).
+  given AgnosticEncoder[Nothing] = NullEncoder.asInstanceOf[AgnosticEncoder[Nothing]]
 
   given scalaDecimal: AgnosticEncoder[BigDecimal] = ScalaDecimalEncoder(DecimalType(38, 18))
   given AgnosticEncoder[BigInt] = ScalaBigIntEncoder
@@ -400,16 +396,16 @@ object AgnosticDerivation:
     )
       .asInstanceOf[AgnosticEncoder[T]]
 
-  // === Option / collections / Map — inline givens resolving the element through `summonAgnostic` ===
+  // === Option / collections / Map — inline givens resolving the element through `deriveAgnosticEncoder` ===
   // (so the element may be a case class, which has no summonable given). `containsNull` /
   // `valueContainsNull` follow the element/value encoder's `.nullable` — Spark's rule.
 
   inline given optionAgnostic[T]: AgnosticEncoder[Option[T]] =
-    OptionEncoder(summonAgnostic[T])
+    OptionEncoder(deriveAgnosticEncoder[T])
   // Spark dispatches on any `Option` subtype. Without these, `Some` and `None` would derive from
   // their own `Mirror`s, as structs.
   inline given someAgnostic[T]: AgnosticEncoder[Some[T]] =
-    OptionEncoder(summonAgnostic[T]).asInstanceOf[AgnosticEncoder[Some[T]]]
+    OptionEncoder(deriveAgnosticEncoder[T]).asInstanceOf[AgnosticEncoder[Some[T]]]
   given AgnosticEncoder[None.type] =
     OptionEncoder(NullEncoder).asInstanceOf[AgnosticEncoder[None.type]]
 
@@ -418,20 +414,20 @@ object AgnosticDerivation:
   // class. (Spark falls back to `collection.Seq`/`Set` when the companion has no `newBuilder`; every
   // standard collection has one, so the fallback only matters for a hand-written subclass.)
   inline given seqAgnostic[C[x] <: scala.collection.Seq[x], T]: AgnosticEncoder[C[T]] =
-    iterable(summonAgnostic[T], summonInline[ClassTag[C[T]]])
+    iterable(deriveAgnosticEncoder[T], summonInline[ClassTag[C[T]]])
   inline given setAgnostic[C[x] <: scala.collection.Set[x], T]: AgnosticEncoder[C[T]] =
-    iterable(summonAgnostic[T], summonInline[ClassTag[C[T]]])
+    iterable(deriveAgnosticEncoder[T], summonInline[ClassTag[C[T]]])
 
   private def iterable[C, E](e: AgnosticEncoder[E], ct: ClassTag[C]): AgnosticEncoder[C] =
     IterableEncoder(ct, e, e.nullable, lenientSerialization = false)
 
   inline given arrayAgnostic[T]: AgnosticEncoder[Array[T]] =
-    array(summonAgnostic[T])
+    array(deriveAgnosticEncoder[T])
   private def array[E](e: AgnosticEncoder[E]): AgnosticEncoder[Array[E]] =
     ArrayEncoder(e, e.nullable)
 
   inline given mapAgnostic[C[k, v] <: Map[k, v], K, V]: AgnosticEncoder[C[K, V]] =
-    mapEnc(summonAgnostic[K], summonAgnostic[V], summonInline[ClassTag[C[K, V]]])
+    mapEnc(deriveAgnosticEncoder[K], deriveAgnosticEncoder[V], summonInline[ClassTag[C[K, V]]])
   private def mapEnc[C, K, V](
       k: AgnosticEncoder[K],
       v: AgnosticEncoder[V],

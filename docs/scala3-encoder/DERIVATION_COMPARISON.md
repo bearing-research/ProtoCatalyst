@@ -22,7 +22,7 @@ Scala 3 offers two reflection-free ways to replace Spark's `ScalaReflection.enco
 | File | `encoder-spark/…/AgnosticDerivation.scala` | `encoder-spark/…/QuotedAgnosticDerivation.scala` |
 | Mechanism | Implicit resolution: `summonFrom`/`summonInline` over `given AgnosticEncoder[X]` leaves, `Mirror.ProductOf`/`SumOf` for structure | A compile-time recursive walk over `quotes.reflect.TypeRepr`, emitting the `AgnosticEncoder` constructor tree |
 | Relation to Spark's code | A new algorithm (typeclass-style) | A transliteration of `encoderFor(tpe, seenTypeSet, path)`: the same case order, the same `<:<` tests and the same error conditions, with `universe.Type` replaced by `TypeRepr` |
-| Call site | `import AgnosticDerivation.given`; `deriveAgnosticEncoder[T]` (needs `Mirror.Of[T]`) | `deriveAgnosticEncoder[T]`; no import, no `Mirror` bound |
+| Call site | `import AgnosticDerivation.given`; `deriveAgnosticEncoder[T]` | `deriveAgnosticEncoder[T]`; no import, no `Mirror` bound |
 | Size | 433 lines (293 non-comment) | 460 lines (355 non-comment); Spark's `encoderFor` body is ~142 |
 | Dependencies | Spark encoder model + stdlib | Spark encoder model + stdlib + `javax.lang.model.SourceVersion` (as Spark uses) |
 | Drop-in guard | ✅ `dropInGuard` module: recompiled under `org.apache.spark.sql.catalyst.encoders` on a Spark-only classpath | ✅ same module |
@@ -110,8 +110,11 @@ Both forms expand a case class's fields at compile time, before the run-time UDT
 that is a UDT must still have fields that derive, with one exception: B sees the annotation and skips
 the fields of a `@SQLUserDefinedType` class. Spark never looks at a UDT's fields.
 
-One silent difference is known: `Some[T]` or `::[T]` as the *root* type derives from its own
-`Mirror`, as a struct. As a field or element it follows Spark.
+No silent difference is known. Until 2026-12-31 the root type went straight to its `Mirror`, so
+`Some[T]` at the root derived as a struct, `Option[T]`, `Seq[T]` and `Int` at the root were rejected,
+and a Scala 3 enum extending `java.lang.Enum` got a different encoder at the root than as a field.
+The root now resolves as a field does. `Option[Nothing]` and `Seq[Nothing]` fields were rejected
+too, and now get `NullEncoder` elements, as in Spark.
 
 ### 1d. Everything else checks out
 All 22 Spark goldens except `ScalaEnum` and `ValueClass` match, structurally and byte for byte.
@@ -290,7 +293,7 @@ is the M1's order of magnitude. On this machine every form costs about 5–12 ms
 |---|---|---|
 | Spark parity, 22 structural goldens | 20 / 22 (`Enumeration`, value-class fields compile-rejected) | ✅ 22 / 22 |
 | Spark parity, `UnsafeRow` bytes | ✅ every type it derives (22 / 24) | ✅ 24 / 24 |
-| Silent divergences from Spark (§1c) | 1 known (root-level `Some[T]`/`::[T]`) | 0 known (2 documented deviations, §2) |
+| Silent divergences from Spark (§1c) | 0 known | 0 known (2 documented deviations, §2) |
 | Error messages | generic, no type/path (keyword field names: Spark's error class + name) | Spark's error class + `WalkedTypePath` |
 | Spark's run-time rejections at compile time | data-carrying ADT, all invalid field names | ADT, cycles, all invalid field names, unsupported types |
 | Enum / case-object codec | generated value table | generated value table |
@@ -299,7 +302,7 @@ is the M1's order of magnitude. On this machine every form costs about 5–12 ms
 | Bytecode per call site | 1,473 B | 1,330 B |
 | Warm scalac per type | ~12 ms | ~5.4 ms |
 | Source size | 293 code lines | 355 code lines |
-| Call-site ceremony | `import …AgnosticDerivation.given` + `Mirror.Of[T]` | none |
+| Call-site ceremony | `import …AgnosticDerivation.given` | none |
 | User-supplied leaf `given`s | yes (implicit search) | no (like Spark's `encoderFor`) |
 
 ---

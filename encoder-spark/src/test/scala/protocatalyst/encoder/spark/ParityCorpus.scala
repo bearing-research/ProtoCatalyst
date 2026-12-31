@@ -561,6 +561,7 @@ case class Level5(a: Int, x: Level4)
 case class Level6(a: Int, x: Level5)
 case class Level7(a: Int, x: Level6)
 case class Level8(a: Int, x: Level7)
+case class Level9(a: Int, x: Level8)
 
 /** Shared canonical dump + golden loader for the parity specs (same yardstick as
   * `AgnosticParityFixtures.canonical` on the 2.13 side, plus Scala-3-only node kinds).

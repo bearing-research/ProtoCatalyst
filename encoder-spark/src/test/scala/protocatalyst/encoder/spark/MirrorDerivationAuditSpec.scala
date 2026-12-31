@@ -4,7 +4,12 @@ import scala.compiletime.testing.typeCheckErrors
 
 import munit.FunSuite
 import org.apache.spark.sql.catalyst.encoders.{AgnosticEncoder, ExpressionEncoder, OuterScopes}
-import org.apache.spark.sql.catalyst.encoders.AgnosticEncoders.ProductEncoder
+import org.apache.spark.sql.catalyst.encoders.AgnosticEncoders.{
+  JavaEnumEncoder,
+  PrimitiveIntEncoder,
+  ProductEncoder,
+  StringEncoder
+}
 import org.apache.spark.sql.types.UDTRegistration
 
 import protocatalyst.encoder.spark.AgnosticDerivation.{deriveAgnosticEncoder, given}
@@ -128,8 +133,8 @@ class MirrorDerivationAuditSpec extends FunSuite:
     assertEquals(roundTrip(deriveAgnosticEncoder[outer.Inner], outer.Inner(3)), outer.Inner(3))
     val v = outer.Nested.InObject(3)
     assertEquals(roundTrip(deriveAgnosticEncoder[outer.Nested.InObject], v), v)
-  test("nine levels of nesting derive at the default -Xmax-inlines"):
-    assert(canonical(deriveAgnosticEncoder[Level8]).contains("Level0"))
+  test("ten nested case classes derive at the default -Xmax-inlines"):
+    assert(canonical(deriveAgnosticEncoder[Level9]).contains("Level0"))
   test("a class registered in UDTRegistration derives as its UDT, not as a struct"):
     UDTRegistration.register(classOf[Registered].getName, classOf[RegisteredUDT].getName)
     val enc = deriveAgnosticEncoder[HasRegistered]
@@ -143,6 +148,30 @@ class MirrorDerivationAuditSpec extends FunSuite:
       "Product[scala.Tuple2](_1:Option[PrimitiveIntEncoder]?,_2:Option[NullEncoder]?)"
     )
     assertEquals(roundTrip(enc, (Some(1), None)), (Some(1), None))
+  test("the root type resolves as a field does: Option, Some, collections, leaves, Java enums"):
+    assertEquals(canonical(deriveAgnosticEncoder[Some[Int]]), "Option[PrimitiveIntEncoder]")
+    assertEquals(canonical(deriveAgnosticEncoder[Option[Int]]), "Option[PrimitiveIntEncoder]")
+    assertEquals(deriveAgnosticEncoder[Int], PrimitiveIntEncoder)
+    assertEquals(deriveAgnosticEncoder[String], StringEncoder)
+    assertEquals(
+      deriveAgnosticEncoder[List[Int]],
+      QuotedAgnosticDerivation.deriveAgnosticEncoder[List[Int]]
+    )
+    assertEquals(
+      deriveAgnosticEncoder[java.util.concurrent.TimeUnit],
+      JavaEnumEncoder(scala.reflect.classTag[java.util.concurrent.TimeUnit])
+    )
+    assertEquals(roundTrip(deriveAgnosticEncoder[Option[Int]], Some(1)), Some(1))
+  test("Option[Nothing] and Seq[Nothing] fields are NullEncoder elements, as in Spark"):
+    assertEquals(
+      canonical(deriveAgnosticEncoder[(Option[Nothing], Seq[Nothing])]),
+      canonical(QuotedAgnosticDerivation.deriveAgnosticEncoder[(Option[Nothing], Seq[Nothing])])
+    )
+    assertEquals(
+      canonical(deriveAgnosticEncoder[(Option[Nothing], Seq[Nothing])]),
+      "Product[scala.Tuple2](_1:Option[NullEncoder]?," +
+        "_2:Iterable[scala.collection.immutable.Seq,NullEncoder,cn=true,len=false]?)"
+    )
   test("wide classes derive at the default -Xmax-inlines and under the JVM's method size limit"):
     def fields(e: AgnosticEncoder[?]) = e.asInstanceOf[ProductEncoder[?]].fields
     assertEquals(

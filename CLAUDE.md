@@ -75,7 +75,7 @@ in form-neutral terms, and name a form only when the point is specific to it.
      `TypeRepr` transliterating `encoderFor` case for case. Also covers non-case-class UDTs,
      `scala.Enumeration`, value classes, and Spark's own compile-time rejections.
    - **`AgnosticDerivation.deriveAgnosticEncoder[T]`** (~430 lines): `Mirror`/`inline` implicit
-     resolution; needs `import AgnosticDerivation.given` and a `Mirror.Of[T]`.
+     resolution; needs `import AgnosticDerivation.given`.
 
    They are `==` wherever both derive. `docs/scala3-encoder/DERIVATION_COMPARISON.md` (REPORT §11c)
    compares them and recommends the quoted form; **which one is proposed upstream is the user's call.**

@@ -802,8 +802,7 @@ are measured in [DERIVATION_COMPARISON §3](DERIVATION_COMPARISON.md).
   a *single* macro that emits `AgnosticEncoder` directly — no `ProtoType`, no bridge. It exists in two
   implementations, both in `encoder-spark`:
   - `AgnosticDerivation.deriveAgnosticEncoder[T]` — `Mirror`/`inline`: implicit resolution over
-    `given` leaves plus `Mirror.ProductOf`/`SumOf`; the call site needs `import AgnosticDerivation.given`
-    and a `Mirror.Of[T]`. `AgnosticDerivationSpec` validates it against the **same** goldens the
+    `given` leaves plus `Mirror.ProductOf`/`SumOf`; the call site needs `import AgnosticDerivation.given`. `AgnosticDerivationSpec` validates it against the **same** goldens the
     bridge passes (§5; full corpus + Scala-3 enum + UUID/Offset/Zoned extensions, 20 cases at the
     time), and `MirrorDerivationAuditSpec` pins where it still differs from Spark.
   - `QuotedAgnosticDerivation.deriveAgnosticEncoder[T]` — `scala.quoted`: a compile-time `TypeRepr`
