@@ -15,13 +15,41 @@ Spark master has two encoder leaves that the 4.3.0 release does not: `UuidEncode
 - "no encoder" errors at run time are Spark's own `ExecutionErrors.cannotFindEncoderForTypeError`,
   which is private to Spark.
 
-`prepare.sh OUT` writes the patched files to `OUT/main` and the tests to `OUT/test`. Compile both with
-Scala 3.9.0 and ScalaTest 3.2.19 against a build of Spark master (`build/sbt catalyst/package`, then
-`export catalyst/Runtime/fullClasspath`). `MasterTypesSuite` covers what the patch changes.
+## Running the tests in Spark's own build
+
+```bash
+git clone https://github.com/apache/spark && git -C spark checkout d80ba287
+tools/spark-master/into-spark.sh spark
+cd spark
+build/sbt catalyst-scala3/test  # the derivations, on Scala 3
+# Spark's own tests, on Scala 2.13. The derivation does not change them; the patch below does.
+build/sbt 'catalyst/testOnly *ScalaReflectionSuite *EncoderSuite *EncoderErrorMessageSuite *EncoderResolutionSuite *ObjectExpressionsSuite *JavaTypeInferenceSuite'
+```
+
+`into-spark.sh` can run again after an edit here. It makes these changes to the checkout:
+
+- `spark-build.patch` adds sbt project `catalyst-scala3` to `project/SparkBuild.scala`. Spark's build
+  is Scala 2.13 only, so the project compiles with Scala 3.9.0 against catalyst's 2.13 classes. It
+  uses Spark's test settings, ScalaTest version and `SparkTestSuite`.
+- `sql/catalyst-scala3` gets the two derivations with `derivation.patch` applied, and
+  `DerivedEncoderSuite` and `MasterTypesSuite` on `SparkFunSuite`.
+- `SparkFunSuite.scala` is a Scala 3 version of Spark's. Spark's own cannot compile: it overrides
+  ScalaTest's `test`, which is `inline` in Scala 3. A Scala 3 build of Spark has to solve this for
+  every suite, for example with the time limit in `SparkTestSuite.withFixture`.
+- `find-constructor.patch` makes `ScalaReflection.findConstructor` look up a companion `apply` with
+  Java reflection, and tests it in `ScalaReflectionSuite`. It is separate from the derivation and can
+  go to Spark on its own.
+
+Before sending any of this to Spark: add the ASF license header to the two derivations, keep only the
+form that is proposed, and put a JIRA id on the new `findConstructor` test.
+
+## Keeping it up to date
 
 When Spark releases these types, bump `sparkVersion`, apply the patch's UUID and FILE parts to the
 files themselves, and move those tests into `encoder-spark`. If an edit to a derivation
 breaks the patch, `MasterPatchSpec` fails: apply the patch by hand and write it again with `diff -u`.
 
-Last run: 2026-12-31, Spark master `d80ba287`. Every test passed but one, SPARK-40385 in interpreted
-mode, which needs Spark's `findConstructor` to stop using Scala 2 reflection.
+Last run: 2026-12-31, Spark master `d80ba287`, everything passed: 655 tests in `catalyst-scala3`, and
+637 of Spark's own encoder, reflection and object-expression tests on Scala 2.13. Spark Connect also calls `findConstructor`; its 133
+`ArrowEncoderSuite` tests passed too. Without
+`find-constructor.patch`, SPARK-40385 fails on Scala 3 in interpreted mode.

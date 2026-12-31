@@ -1,0 +1,91 @@
+diff --git a/sql/api/src/main/scala/org/apache/spark/sql/catalyst/ScalaReflection.scala b/sql/api/src/main/scala/org/apache/spark/sql/catalyst/ScalaReflection.scala
+index 5bcc78ff..fe692cf2 100644
+--- a/sql/api/src/main/scala/org/apache/spark/sql/catalyst/ScalaReflection.scala
++++ b/sql/api/src/main/scala/org/apache/spark/sql/catalyst/ScalaReflection.scala
+@@ -24,7 +24,7 @@ import scala.reflect.ClassTag
+ import scala.reflect.internal.Symbols
+ import scala.util.{Failure, Success}
+ 
+-import org.apache.commons.lang3.reflect.ConstructorUtils
++import org.apache.commons.lang3.reflect.{ConstructorUtils, MethodUtils}
+ 
+ import org.apache.spark.internal.Logging
+ import org.apache.spark.sql.Row
+@@ -34,6 +34,7 @@ import org.apache.spark.sql.errors.ExecutionErrors
+ import org.apache.spark.sql.internal.SqlApiConf
+ import org.apache.spark.sql.types._
+ import org.apache.spark.unsafe.types.{CalendarInterval, VariantVal}
++import org.apache.spark.util.SparkClassUtils
+ 
+ private[catalyst] object ScalaSubtypeLock
+ 
+@@ -176,31 +177,19 @@ object ScalaReflection extends ScalaReflection {
+     Option(ConstructorUtils.getMatchingAccessibleConstructor(cls, paramTypes: _*)) match {
+       case Some(c) => Some(x => c.newInstance(x: _*))
+       case None =>
+-        val companion = mirror.staticClass(cls.getName).companion
+-        val moduleMirror = mirror.reflectModule(companion.asModule)
+-        val applyMethods = companion.asTerm.typeSignature
+-          .member(universe.TermName("apply"))
+-          .asTerm
+-          .alternatives
+-        applyMethods
+-          .find { method =>
+-            val params = method.typeSignature.paramLists.head
+-            // Check that the needed params are the same length and of matching types
+-            params.size == paramTypes.size &&
+-            params.zip(paramTypes).forall { case (ps, pc) =>
+-              ps.typeSignature.typeSymbol == mirror.classSymbol(pc)
+-            }
+-          }
+-          .map { applyMethodSymbol =>
+-            val expectedArgsCount = applyMethodSymbol.typeSignature.paramLists.head.size
+-            val instanceMirror = mirror.reflect(moduleMirror.instance)
+-            val method = instanceMirror.reflectMethod(applyMethodSymbol.asMethod)
+-            (_args: Seq[AnyRef]) => {
+-              // Drop the "outer" argument if it is provided
+-              val args = if (_args.size == expectedArgsCount) _args else _args.tail
+-              method.apply(args: _*).asInstanceOf[T]
+-            }
+-          }
++        for {
++          companion <- findCompanion(cls)
++          method <- Option(
++            MethodUtils.getMatchingAccessibleMethod(companion.getClass, "apply", paramTypes: _*))
++        } yield (args: Seq[AnyRef]) => method.invoke(companion, args: _*).asInstanceOf[T]
++    }
++  }
++
++  private def findCompanion(cls: Class[_]): Option[AnyRef] = {
++    try {
++      Option(SparkClassUtils.getCompanionObject(cls.getName).asInstanceOf[AnyRef])
++    } catch {
++      case _: ClassNotFoundException | _: NoSuchFieldException => None
+     }
+   }
+ 
+diff --git a/sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/ScalaReflectionSuite.scala b/sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/ScalaReflectionSuite.scala
+index a09dadbc..192f4446 100644
+--- a/sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/ScalaReflectionSuite.scala
++++ b/sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/ScalaReflectionSuite.scala
+@@ -489,6 +489,20 @@ class ScalaReflectionSuite extends SparkFunSuite {
+         StructField("x", IntegerType, nullable = false))), nullable = true))
+   }
+ 
++  test("findConstructor uses the companion object's apply when there is no constructor") {
++    val constructor =
++      ScalaReflection.findConstructor(classOf[ScroogeLikeExample], Seq(classOf[Int]))
++    assert(constructor.get(Seq(Int.box(1))) === ScroogeLikeExample(1))
++    // No `apply` takes a String.
++    assert(ScalaReflection.findConstructor(
++      classOf[ScroogeLikeExample], Seq(classOf[String])).isEmpty)
++    // The companion object has no `apply`, and there is no companion object.
++    assert(ScalaReflection.findConstructor(
++      classOf[TraitProductWithNoConstructorCompanion], Seq(classOf[Int])).isEmpty)
++    assert(ScalaReflection.findConstructor(
++      classOf[TraitProductWithoutCompanion], Seq(classOf[Int])).isEmpty)
++  }
++
+   test("SPARK-29026: schemaFor for trait without companion object throws exception ") {
+     checkError(
+       exception = intercept[SparkUnsupportedOperationException] {
