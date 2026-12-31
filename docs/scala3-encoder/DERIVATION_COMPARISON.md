@@ -23,7 +23,7 @@ Scala 3 offers two reflection-free ways to replace Spark's `ScalaReflection.enco
 | Mechanism | Implicit resolution: `summonFrom`/`summonInline` over `given AgnosticEncoder[X]` leaves, `Mirror.ProductOf`/`SumOf` for structure | A compile-time recursive walk over `quotes.reflect.TypeRepr`, emitting the `AgnosticEncoder` constructor tree |
 | Relation to Spark's code | A new algorithm (typeclass-style) | A transliteration of `encoderFor(tpe, seenTypeSet, path)`: the same case order, the same `<:<` tests and the same error conditions, with `universe.Type` replaced by `TypeRepr` |
 | Call site | `import AgnosticDerivation.given`; `deriveAgnosticEncoder[T]` (needs `Mirror.Of[T]`) | `deriveAgnosticEncoder[T]`; no import, no `Mirror` bound |
-| Size | 312 lines (198 non-comment) | 366 lines (285 non-comment); Spark's `encoderFor` body is ~142 |
+| Size | 433 lines (293 non-comment) | 460 lines (355 non-comment); Spark's `encoderFor` body is ~142 |
 | Dependencies | Spark encoder model + stdlib | Spark encoder model + stdlib + `javax.lang.model.SourceVersion` (as Spark uses) |
 | Drop-in guard | ✅ `dropInGuard` module: recompiled under `org.apache.spark.sql.catalyst.encoders` on a Spark-only classpath | ✅ same module |
 
@@ -68,32 +68,55 @@ the byte golden and a round-trip through Spark's ser/deser.
 Runtime cost of the fixes: none on the benchmarked shapes. Allocation per TPC-H encoder is
 unchanged (§3), and bytecode per call site is unchanged.
 
-### 1b. Limits of the model — still differs from Spark
+### 1b. Fixed on 2026-12-29 (both forms)
+A second review ran more shapes through Spark 4.3.0's reflective `encoderFor` on Scala 2.13 and
+through both forms. The fixes are pinned by tests in `MirrorDerivationAuditSpec` and
+`QuotedAgnosticDerivationSpec`. Their expected encoders are written in the specs, taken from that
+2.13 run. They are not in the golden sets yet, because both sets must hold the same corpus and the
+master set was not regenerated.
+
+| Gap | Form | Was | Now |
+|---|---|---|---|
+| Value class as a type argument, e.g. `(Int, Meters)` | B | derived as `Double`, then a `ClassCastException` at encode | a product, as Spark; only a field *declared* as a value class is unwrapped |
+| MLlib `Vector` and `Matrix` | B | rejected as data-carrying ADTs (they are sealed traits) | `UDTEncoder`, checked against Spark's own MLlib 4.3.0 |
+| Case class with a user's UDT in `UDTRegistration` | A, B | a plain struct, silently | `UDTEncoder` |
+| Second parameter list | B | its fields dropped, then a failure at decode | all lists become fields |
+| Trait built by its companion's `apply`, sealed or not | B | rejected | derived, as Spark does |
+| Abstract class extending `Product` | B | rejected at compile time | derived from its constructor, as Spark does; in Spark too, it cannot be decoded |
+| Class in an object in a class | A, B | no outer pointer | outer pointer |
+| `Option[Nothing]`, the type of `None` | B | rejected | `OptionEncoder(NullEncoder)` (Spark throws a `MatchError` on `None.type` itself) |
+| Wide and nested types | A, B | one method per call site: "Method too large" | one local method per nested product and per 16 (A) or 32 (B) further fields. B emits each distinct product type once |
+| Width at the default `-Xmax-inlines` | A | failed at 29 `Int` or 28 `Option` fields | 254 fields, the JVM's constructor limit |
+| Nesting at the default `-Xmax-inlines` (two-field classes) | A | 6 classes deep | 10 classes deep |
+| `@SQLUserDefinedType` case class | A | a plain struct, silently | `UDTEncoder` (the annotation is read from the runtime class) |
+| Member class of a class | A | no outer pointer | outer pointer |
+| Digit-led field name (`` `1st` ``), `java.lang.Void` | A | accepted | rejected at compile time |
+| `Some[T]`, `None.type` | A | structs | `OptionEncoder` |
+
+### 1c. Limits of the model — still differs from Spark
 Spark-supported, but rejected at compile time (safe, but an API regression if A replaced
 `encoderFor`):
 
 | Type | Spark's encoder | Why A cannot |
 |---|---|---|
 | `scala.Enumeration#Value` | `ScalaEnumEncoder(parent, …)` | the owning object is reachable only from the type's prefix; Scala 3 rejects type projection on an abstract type, so no `given` can bind it |
-| A field typed as a value class (`m: Meters`, `Meters extends AnyVal`) | the underlying type | no `Mirror` is synthesized for a value class, so its underlying field is invisible |
-| A Spark type registered in `UDTRegistration` (MLlib `Vector`/`Matrix`) | `UDTEncoder` | a run-time registry, no `Mirror` |
+| A value class (`m: Meters`, `(Int, Meters)`, `Meters extends AnyVal`) | the underlying type for a field declared so, a product elsewhere | no `Mirror` is synthesized for a value class, so its underlying field is invisible |
+| A UDT that is not a case class (MLlib `Vector`/`Matrix`) | `UDTEncoder` | no `Mirror` |
 
 A recursive type (`Tree(kids: Seq[Tree])`) is rejected, as Spark does too, but with the generic
 "Cannot find or derive" text. The message names no type, no field and no cycle.
 
-Compiles, but differs from Spark (silent):
+Both forms expand a case class's fields at compile time, before the run-time UDT check. So a case class
+that is a UDT must still have fields that derive, with one exception: B sees the annotation and skips
+the fields of a `@SQLUserDefinedType` class. Spark never looks at a UDT's fields.
 
-| Case | Spark | A |
-|---|---|---|
-| `@SQLUserDefinedType` class | `UDTEncoder` (the UDT's `sqlType`) | a plain struct of the class's fields: wrong schema, silently (annotations are invisible to a `Mirror`) |
-| Member class of a class (notebook / test-class style) | `outerPointerGetter = Option(OuterScopes.getOuterScope(cls))` | always `None`, so deserialization cannot construct it even with the outer scope registered |
-| A field name that is not a Java identifier after `NameTransformer.encode`, e.g. `` `1st` `` | rejected | accepted (only Java keywords are caught at compile time) |
-| `java.lang.Void` | `ENCODER_NOT_FOUND` (only Scala `Null` reaches `NullEncoder`) | `NullEncoder` (harmless superset; B rejects it, as Spark does) |
+One silent difference is known: `Some[T]` or `::[T]` as the *root* type derives from its own
+`Mirror`, as a struct. As a field or element it follows Spark.
 
-### 1c. Everything else checks out
+### 1d. Everything else checks out
 All 22 Spark goldens except `ScalaEnum` and `ValueClass` match, structurally and byte for byte.
 Every corpus type round-trips through Spark's real serializer and deserializer. The full
-`encoderSpark` suite passes (329 tests).
+`encoderSpark` suite passes (339 tests).
 
 ---
 
@@ -146,10 +169,9 @@ B's `Enumeration`, value-class and UDT shapes. `SparkSessionWallSpec` runs a typ
 a stock session with each form's encoders, and one over B-only shapes.
 
 **Deliberate deviations from Spark (documented in the source):**
-- `UDTRegistration` is consulted only for types under `org.apache.spark.`. Spark's registry holds
-  its own types (MLlib `Vector`/`Matrix`). A user type registered there at run time would derive
-  as a product (if it is one) or fail to compile. Spark checks the registry before products,
-  at run time.
+- `UDTRegistration` is consulted at run time for every product and for every type under
+  `org.apache.spark.` (MLlib `Vector`/`Matrix`). A user type that is neither is a compile error even
+  if it will be registered, because the registry is not known at compile time.
 - Opaque type aliases are not seen through. Public `quotes.reflect` has no API to expand an opaque
   alias outside its scope (`translucentSuperType` is compiler-internal), so this was dropped rather
   than shipped half-working. A cannot see through them either.
@@ -157,6 +179,12 @@ a stock session with each form's encoders, and one over B-only shapes.
 ---
 
 ## 3. Benchmarks
+
+**These figures predate the changes in §1b.** A quick check on a shared 4-vCPU container
+(2026-12-29, not citable) compared both versions of each form. Allocation was unchanged (1,056 B for
+`Lineitem`), and so were run time and warm `scalac` time, within noise. Bytecode for 50 call sites
+fell 11% for A and rose 15% for B, so B's advantage
+there narrowed from about 30% to about 8% (the 1,157 B against 1,656 B below). The next pod run should replace this section.
 
 **Machine.** RunPod `cpu5c` CPU pod (Secure Cloud, EUR-IS-1), 16 vCPU of an AMD EPYC 4564P
 (16 cores / 32 threads, two DDR5 channels). The container's cpuset was not readable, so whether those
@@ -262,15 +290,15 @@ is the M1's order of magnitude. On this machine every form costs about 5–12 ms
 |---|---|---|
 | Spark parity, 22 structural goldens | 20 / 22 (`Enumeration`, value-class fields compile-rejected) | ✅ 22 / 22 |
 | Spark parity, `UnsafeRow` bytes | ✅ every type it derives (22 / 24) | ✅ 24 / 24 |
-| Silent divergences from Spark (§1b) | 3 (UDT schema, no outer pointer, digit-led field names), plus `java.lang.Void` accepted (a superset) | 0 known (2 documented deviations, §2) |
+| Silent divergences from Spark (§1c) | 1 known (root-level `Some[T]`/`::[T]`) | 0 known (2 documented deviations, §2) |
 | Error messages | generic, no type/path (keyword field names: Spark's error class + name) | Spark's error class + `WalkedTypePath` |
-| Spark's run-time rejections at compile time | data-carrying ADT, keyword field names | ADT, cycles, all invalid field names, unsupported types |
+| Spark's run-time rejections at compile time | data-carrying ADT, all invalid field names | ADT, cycles, all invalid field names, unsupported types |
 | Enum / case-object codec | generated value table | generated value table |
 | Run-time allocation / output | 1,056 B, identical tree | 1,056 B, identical tree |
 | Throughput, 1 thread (Lineitem / Mixed) | 11.5 M / 1.93 M ops/s | 18.4 M / 2.26 M ops/s |
 | Bytecode per call site | 1,656 B | 1,157 B |
 | Warm scalac per type | ~12 ms | ~5.4 ms |
-| Source size | 198 code lines | 285 code lines |
+| Source size | 293 code lines | 355 code lines |
 | Call-site ceremony | `import …AgnosticDerivation.given` + `Mirror.Of[T]` | none |
 | User-supplied leaf `given`s | yes (implicit search) | no (like Spark's `encoderFor`) |
 
@@ -285,13 +313,12 @@ documented simpler alternative.**
   diff it against `ScalaReflection.scala` line by line. A is a different algorithm, so its
   equivalence has to be argued from tests.
 - **No API regression.** Every Spark-supported shape in the corpus derives identically under B.
-  Under A, `Dataset[T]` code using `scala.Enumeration` or value-class fields would stop compiling,
-  and UDT-annotated classes would change schema silently. These are limits of the `Mirror` model
-  (§1b), not bugs left unfixed.
+  Under A, `Dataset[T]` code using `scala.Enumeration`, value classes or MLlib vectors would stop
+  compiling. These are limits of the `Mirror` model (§1c), not bugs left unfixed.
 - **Better failures.** Spark's own error classes, plus the walked path, at compile time.
 - **Costs nothing at run time and less at compile time.** Same tree, same bytes allocated, faster
-  single-threaded; about half A's scalac time, and ~30% less bytecode.
-- **What B costs.** ~45% more code lines than A; the `scala.quoted` API rather than the simpler
+  single-threaded; about half A's scalac time.
+- **What B costs.** ~25% more code lines than A; the `scala.quoted` API rather than the simpler
   `Mirror`; and no user `given` hook (the same as Spark today; it could be added as an
   `Expr.summon` before the walk).
 

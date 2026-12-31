@@ -10,7 +10,7 @@ import scala.compiletime.testing.typeCheckErrors
 import munit.FunSuite
 import org.apache.spark.sql.catalyst.encoders.{AgnosticEncoder, ExpressionEncoder, OuterScopes}
 import org.apache.spark.sql.catalyst.encoders.AgnosticEncoders.*
-import org.apache.spark.sql.types.Decimal
+import org.apache.spark.sql.types.{Decimal, UDTRegistration}
 import org.apache.spark.unsafe.types.CalendarInterval
 
 import protocatalyst.encoder.spark.ParityCanonical.{canonical, golden}
@@ -276,5 +276,128 @@ class QuotedAgnosticDerivationSpec extends FunSuite:
     assert(enc.asInstanceOf[ProductEncoder[?]].outerPointerGetter.isDefined)
     val v = outer.Inner(3)
     assertEquals(roundTrip(enc, v), v)
+
+  // === 5. Gaps against Spark found by running the same definitions through both ===
+
+  test("value class held as a type argument encodes as a product, only a declared field unwraps"):
+    val enc = quoted[(Int, Meters)]
+    assertEquals(
+      canonical(enc),
+      "Product[scala.Tuple2](_1:PrimitiveIntEncoder!," +
+        "_2:Product[Meters](v:PrimitiveDoubleEncoder!)?)"
+    )
+    assertEquals(roundTrip(enc, (1, Meters(2.5))), (1, Meters(2.5)))
+  test("every parameter list becomes fields"):
+    val enc = quoted[Curried]
+    assertEquals(
+      canonical(enc),
+      "Product[Curried](a:PrimitiveIntEncoder!,b:StringEncoder?)"
+    )
+    assertEquals(roundTrip(enc, Curried(1)("x")).b, "x")
+  test("trait built by its companion's apply"):
+    val enc = quoted[ViaCompanion]
+    assertEquals(canonical(enc), "Product[ViaCompanion](x:PrimitiveIntEncoder!)")
+    assertEquals(roundTrip(enc, ViaCompanion(3)).x, 3)
+    val sealedEnc = quoted[SealedViaCompanion]
+    assertEquals(canonical(sealedEnc), "Product[SealedViaCompanion](x:PrimitiveIntEncoder!)")
+    assertEquals(roundTrip(sealedEnc, SealedViaCompanion(3)).x, 3)
+  test("sealed Spark type known only to UDTRegistration (MLlib's Vector and Matrix)"):
+    import org.apache.spark.sql.protocatalyst.{SealedVector, SealedVectorUDT}
+    UDTRegistration.register(classOf[SealedVector].getName, classOf[SealedVectorUDT].getName)
+    val enc = quoted[(Int, SealedVector)]
+    assertEquals(
+      canonical(enc),
+      "Product[scala.Tuple2](_1:PrimitiveIntEncoder!,_2:UDT[SealedVectorUDT]?)"
+    )
+    val v = (1, SealedVector.of(2.0))
+    assertEquals(roundTrip(enc, v), v)
+  test("class in an object in a class gets its outer pointer"):
+    val outer = new Outer
+    OuterScopes.addOuterScope(outer.Nested)
+    val enc = quoted[outer.Nested.InObject]
+    assert(enc.asInstanceOf[ProductEncoder[?]].outerPointerGetter.isDefined)
+    assertEquals(roundTrip(enc, outer.Nested.InObject(3)), outer.Nested.InObject(3))
+  test("a type that occurs many times: one local method, so no exponential growth"):
+    assert(canonical(quoted[Level8]).contains("Level0"))
+  test("a class registered in UDTRegistration derives as its UDT, not as a struct"):
+    UDTRegistration.register(classOf[Registered].getName, classOf[RegisteredUDT].getName)
+    val enc = quoted[HasRegistered]
+    assertEquals(canonical(enc), "Product[HasRegistered](r:UDT[RegisteredUDT]?)")
+    val v = HasRegistered(Registered(1.0, 2.0))
+    assertEquals(roundTrip(enc, v), v)
+  test("Some and None are options, as Spark treats any Option subtype"):
+    val enc = quoted[(Some[Int], None.type)]
+    assertEquals(
+      canonical(enc),
+      "Product[scala.Tuple2](_1:Option[PrimitiveIntEncoder]?,_2:Option[NullEncoder]?)"
+    )
+    assertEquals(roundTrip(enc, (Some(1), None)), (Some(1), None))
+  test("wide classes derive at the default -Xmax-inlines and under the JVM's method size limit"):
+    def fields(e: AgnosticEncoder[?]) = e.asInstanceOf[ProductEncoder[?]].fields
+    assertEquals(fields(quoted[Wide254]).map(_.name), List.tabulate(254)(i => s"f$i"))
+    assertEquals(fields(quoted[Wide40]).map(_.name), List.tabulate(40)(i => s"f$i"))
+    assertEquals(fields(quoted[WideNested]).map(_.name), List.tabulate(20)(i => s"n$i"))
+    val v = Wide40(
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None,
+      Some(1),
+      None
+    )
+    assertEquals(roundTrip(quoted[Wide40], v), v)
+  test("a registered class is found by Scala's full name, encoded as in the class file"):
+    UDTRegistration.register(classOf[`A+B`].getName, classOf[SymbolicUDT].getName)
+    UDTRegistration.register(
+      classOf[ParityCanonical.type].getPackageName + ".Enclosing.Deeper.Member",
+      classOf[MemberUDT].getName
+    )
+    assertEquals(canonical(quoted[`A+B`]), "UDT[SymbolicUDT]")
+    assertEquals(canonical(quoted[Enclosing.Deeper.Member]), "UDT[MemberUDT]")
+    UDTRegistration.register(
+      classOf[ParityCanonical.type].getPackageName + ".RegisteredOuter.Nested.Member",
+      classOf[InnerMemberUDT].getName
+    )
+    val outer = new RegisteredOuter
+    assertEquals(canonical(quoted[outer.Nested.Member]), "UDT[InnerMemberUDT]")
+  test("abstract class derives from its constructor, as in Spark's encoderFor"):
+    assertEquals(
+      canonical(quoted[AbstractProduct]),
+      "Product[AbstractProduct](x:PrimitiveIntEncoder!)"
+    )
 
 end QuotedAgnosticDerivationSpec

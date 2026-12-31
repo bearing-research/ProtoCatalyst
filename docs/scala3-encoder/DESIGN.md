@@ -345,8 +345,8 @@ where it doesn't:
 even though a `JavaBeanEncoder` analog exists in `encoder/`, it's excluded from the claim);
 `Row`/`UnboundRowEncoder` (already reflection-free); `UDTEncoder` (annotation lookup — deferrable);
 inner-class `outerPointerGetter`. (This is the scope of the bridge path. The `scala.quoted` drop-in,
-M7, later covered `UDTEncoder` and the outer pointer too; the `Mirror` drop-in does not.
-[DERIVATION_COMPARISON §1b, §2](DERIVATION_COMPARISON.md).)
+M7, later covered `UDTEncoder` and the outer pointer too; the `Mirror` drop-in, for case classes.
+[DERIVATION_COMPARISON §1b–§2](DERIVATION_COMPARISON.md).)
 
 ---
 
@@ -391,9 +391,8 @@ whole parity corpus except `LocalTime` (now `LocalTimeEncoder(6)`), and agrees w
 > marked ➕ below describe core `ProtoEncoder` support; see §4 and §8 for which are actually bridged.
 > The drop-ins (`AgnosticDerivation`, `QuotedAgnosticDerivation`) emit Spark's own encoders and are
 > wider than the bridge: they also cover Java enums, `LocalTime`, and the Spark-class leaves. The
-> `scala.quoted` one is wider again: `scala.Enumeration#Value`, `@SQLUserDefinedType`/
-> `UDTRegistration`, value-class fields and inner-class outer pointers, which the `Mirror` one
-> rejects or gets wrong ([DERIVATION_COMPARISON §1b](DERIVATION_COMPARISON.md)).
+> `scala.quoted` one is wider again: `scala.Enumeration#Value`, value classes and UDTs that are not
+> case classes, which the `Mirror` one rejects ([DERIVATION_COMPARISON §1c](DERIVATION_COMPARISON.md)).
 
 - **Type-level parity is effectively complete** for the surface area that
   matters to Dataset[T] users: every primitive, boxed primitive, string,
@@ -463,8 +462,8 @@ Legend: ✅ matches, ✳️ matches with caveat, ➕ ProtoCatalyst has it / Spar
 
 `NullEncoder`'s JVM class is `java.lang.Void`, but Spark's `encoderFor` reaches it only from Scala
 `Null` (its first case) and rejects `java.lang.Void` with `ENCODER_NOT_FOUND`. Both drop-ins map
-`Null` as Spark does. The quoted form also rejects `Void`, at compile time with the same error
-class; the Mirror form and `ProtoEncoder` (`voidEncoder`) accept it, a superset. A `Null` field
+`Null` as Spark does and reject `Void` at compile time (the quoted form with the same error class);
+`ProtoEncoder` (`voidEncoder`) accepts it, a superset. A `Null` field
 encodes but does not decode, in Spark too: the constructor takes `scala.runtime.Null$` and the
 deserializer passes `Object`. Checked against Spark 4.3.0 on 2026-11-30; the audit specs
 (`MirrorDerivationAuditSpec`, `QuotedAgnosticDerivationSpec`) pin all of it.
@@ -522,10 +521,10 @@ deserializer passes `Object`. Checked against Spark 4.3.0 on 2026-11-30; the aud
 | `ArrayEncoder[E]`                                | `arrayEncoder[T]`          | `ArrayType(elem, containsNull = elem.nullable)`.                                        | ✅ |
 | `IterableEncoder[C, E]` (Seq/List/Set/Vector/…)  | `seqEncoder/listEncoder/vectorEncoder/setEncoder` | `ArrayType(elem, containsNull = elem.nullable)`. ProtoCatalyst lacks `lenientSerialization`; mostly relevant for `Row` encoders. | ✳️ |
 | `MapEncoder[C, K, V]`                            | `mapEncoder[K, V]`         | `MapType(k, v, valueContainsNull = v.nullable)`.                                        | ✅ |
-| `ProductEncoder[K]` (case classes & tuples)      | `ProtoEncoder.derived[T]` (via Scala 3 `Mirror.ProductOf`) + explicit Tuple2..22 givens | Spark uses Scala-2 `TypeTag` reflection; ProtoCatalyst uses compile-time `Mirror`. Same resulting `StructType`. Drop-ins: both emit `ProductEncoder`; only the `scala.quoted` one follows Spark on value-class fields (the `Mirror` one rejects them) and fills the inner-class outer pointer (the `Mirror` one leaves it `None`). | ✅ |
+| `ProductEncoder[K]` (case classes & tuples)      | `ProtoEncoder.derived[T]` (via Scala 3 `Mirror.ProductOf`) + explicit Tuple2..22 givens | Spark uses Scala-2 `TypeTag` reflection; ProtoCatalyst uses compile-time `Mirror`. Same resulting `StructType`. Drop-ins: both emit `ProductEncoder`; only the `scala.quoted` one follows Spark on value-class fields (the `Mirror` one rejects them). Both fill the inner-class outer pointer. | ✅ |
 | `RowEncoder(fields)` / `UnboundRowEncoder`       | `RowEncoder` (over `ProtoRow`) | We model rows over our `ProtoRow`, not `org.apache.spark.sql.Row`. Bridge in `spark-catalyst`. | ✳️ |
 | `JavaBeanEncoder`                                | `JavaBeanEncoder.apply[T](beanClass)` | Runtime introspection in both; same `StructType` layout.                          | ✅ |
-| `UDTEncoder[E]` (annotation + registry)          | `ProtoUDT[T]` + `udtEncoder` | Equivalent shape; ProtoCatalyst registers via given UDT in scope instead of Java annotation. Drop-ins: the `scala.quoted` one emits `UDTEncoder` for `@SQLUserDefinedType` and for `UDTRegistration`'s Spark-provided types; the `Mirror` one derives an annotated class as a plain struct (wrong schema) and rejects registry types. | ✳️ |
+| `UDTEncoder[E]` (annotation + registry)          | `ProtoUDT[T]` + `udtEncoder` | Equivalent shape; ProtoCatalyst registers via given UDT in scope instead of Java annotation. Drop-ins: the `scala.quoted` one emits `UDTEncoder` for `@SQLUserDefinedType` and `UDTRegistration`; the `Mirror` one does so for case classes and rejects other UDTs. | ✳️ |
 | `TransformingEncoder[I, O]` (Kryo, Java serialization) | `TransformingEncoder[T]` with `BinaryCodec` (Kryo, Java serialization, Fory) | Both produce `BinaryType` storage. ProtoCatalyst adds Fory; Spark does not.       | ✳️ |
 
 ### 7.4 Semantic divergences (worth calling out in the report)

@@ -71,10 +71,10 @@ in form-neutral terms, and name a form only when the point is specific to it.
 1. **Drop-in, two forms** (`encoder-spark`). Each is one self-contained file that emits Spark's
    `AgnosticEncoder` **directly**, depends only on Spark's encoder model + the Scala/JDK stdlib, and
    is what a Spark maintainer takes with the package line rewritten:
-   - **`QuotedAgnosticDerivation.deriveAgnosticEncoder[T]`** (~365 lines): a `scala.quoted` walk over
-     `TypeRepr` transliterating `encoderFor` case for case. Also covers UDTs, `scala.Enumeration`,
-     value-class fields, and Spark's own compile-time rejections.
-   - **`AgnosticDerivation.deriveAgnosticEncoder[T]`** (~300 lines): `Mirror`/`inline` implicit
+   - **`QuotedAgnosticDerivation.deriveAgnosticEncoder[T]`** (~460 lines): a `scala.quoted` walk over
+     `TypeRepr` transliterating `encoderFor` case for case. Also covers non-case-class UDTs,
+     `scala.Enumeration`, value classes, and Spark's own compile-time rejections.
+   - **`AgnosticDerivation.deriveAgnosticEncoder[T]`** (~430 lines): `Mirror`/`inline` implicit
      resolution; needs `import AgnosticDerivation.given` and a `Mirror.Of[T]`.
 
    They are `==` wherever both derive. `docs/scala3-encoder/DERIVATION_COMPARISON.md` (REPORT §11c)
