@@ -113,8 +113,10 @@ the fields of a `@SQLUserDefinedType` class. Spark never looks at a UDT's fields
 No silent difference is known. Until 2026-12-31 the root type went straight to its `Mirror`, so
 `Some[T]` at the root derived as a struct, `Option[T]`, `Seq[T]` and `Int` at the root were rejected,
 and a Scala 3 enum extending `java.lang.Enum` got a different encoder at the root than as a field.
-The root now resolves as a field does. `Option[Nothing]` and `Seq[Nothing]` fields were rejected
-too, and now get `NullEncoder` elements, as in Spark.
+Those root types now go to the `given`s, as they do in a field. A case class at the root still
+derives from its `Mirror` without looking for a `given` of its own type, so
+`given AgnosticEncoder[Foo] = deriveAgnosticEncoder[Foo]` is safe. `Option[Nothing]` and
+`Seq[Nothing]` fields were rejected too, and now get `NullEncoder` elements, as in Spark.
 
 ### 1d. Everything else checks out
 All 22 Spark goldens except `ScalaEnum` and `ValueClass` match, structurally and byte for byte.

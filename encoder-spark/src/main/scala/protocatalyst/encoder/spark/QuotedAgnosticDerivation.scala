@@ -21,34 +21,21 @@ import org.apache.spark.sql.types.{
 }
 import org.apache.spark.unsafe.types.{CalendarInterval, VariantVal}
 
-/** Compile-time derivation of Spark's `AgnosticEncoder[T]` as a `scala.quoted` macro — the second
-  * of the two Scala 3 designs (REPORT §11c). `AgnosticDerivation` is the other: a `Mirror`/`inline`
-  * walk driven by implicit resolution.
+/** Derives Spark's `AgnosticEncoder[T]` at compile time with a `scala.quoted` macro. It is one of
+  * two drop-in forms; `AgnosticDerivation` (`Mirror`/`inline`) is the other, and
+  * `DERIVATION_COMPARISON.md` compares them.
   *
-  * This one is a *transliteration* of Spark's reflective `ScalaReflection.encoderFor(tpe, …)`: the
-  * same recursive walk over a type, the same case order, the same `<:<` subtype tests, the same
-  * error conditions — with `scala.reflect.runtime.universe.Type` replaced by the compiler's own
-  * `quotes.reflect.TypeRepr`, and the walk moved from run time to compile time. The macro emits the
-  * `AgnosticEncoder` *constructor tree*; the runtime work left is allocating those nodes.
+  * The macro follows Spark's reflective `ScalaReflection.encoderFor` case by case, in the same
+  * order and with the same subtype tests, on the compiler's `TypeRepr` instead of a runtime `Type`.
+  * It emits the calls that construct the encoder.
   *
-  * What a type walk can do that implicit `Mirror` resolution cannot (each covered in
-  * `QuotedAgnosticDerivationSpec`; `MirrorDerivationAuditSpec` pins the Mirror form's side):
-  *   - `@SQLUserDefinedType` classes (an annotation — invisible to a `Mirror`) and Spark's
-  *     `UDTRegistration` for Spark-provided types (MLlib `Vector`/`Matrix`);
-  *   - `scala.Enumeration#Value`, whose owning object is reachable only from the type's prefix;
-  *   - Spark's value-class rule: a field typed as a value class encodes as its underlying type;
-  *   - Spark's *own* rejections, moved to compile time with Spark's error class and the walked
-  *     path: circular references, and every field name that is not a valid Java identifier;
-  *   - Spark's `newBuilder` runtime-class rule for `Seq`/`Set` subtypes, checked on the companion;
-  *   - `outerPointerGetter` for inner classes, decided statically.
+  * Because it walks the full type, it also covers what a `Mirror` cannot see: UDTs,
+  * `scala.Enumeration` values, value classes, outer pointers, and Spark's own rejections (circular
+  * references, invalid field names), reported at compile time with Spark's error class and the path
+  * walked. `QuotedAgnosticDerivationSpec` covers each.
   *
-  * Both forms share the rest: every Spark leaf, Java enums, any `Seq`/`Set`/`Map` subtype, and
-  * Scala 3 enums / sealed families of case objects decoded through a generated table of the case
-  * values rather than reflection.
-  *
-  * Like `AgnosticDerivation`, the file depends only on Spark's encoder model and the Scala/JDK
-  * standard library; the `dropInGuard` module recompiles it under Spark's package, on a Spark-only
-  * classpath.
+  * The file depends only on Spark and the standard library. The `dropInGuard` module compiles it
+  * under Spark's package on every build.
   */
 object QuotedAgnosticDerivation:
 
@@ -58,8 +45,8 @@ object QuotedAgnosticDerivation:
   def deriveImpl[T: Type](using q: Quotes): Expr[AgnosticEncoder[T]] =
     import q.reflect.*
 
-    // Every node is typed `AgnosticEncoder[Any]` (an erased cast, free at run time) so children of
-    // statically-unknown element types can be spliced into the generic constructors.
+    // Every node is typed `AgnosticEncoder[Any]`, so encoders of unknown element types can be
+    // passed to the generic constructors. The cast is free at run time.
     type Enc = Expr[AgnosticEncoder[Any]]
     def any(e: Expr[AgnosticEncoder[?]]): Enc = '{ $e.asInstanceOf[AgnosticEncoder[Any]] }
 
@@ -69,7 +56,7 @@ object QuotedAgnosticDerivation:
       '{ ClassTag[Any](${ classOfExpr(t) }) }
     def show(t: TypeRepr): String = t.show(using Printer.TypeReprShortCode)
 
-    // Spark's `WalkedTypePath`, rendered into compile errors (Spark puts it in its runtime errors).
+    // Spark's `WalkedTypePath`, shown in compile errors.
     def abort(msg: String, path: List[String]): Nothing =
       report.errorAndAbort(msg + path.reverse.map("\n  - " + _).mkString)
 
@@ -81,7 +68,7 @@ object QuotedAgnosticDerivation:
     val OptionSym = TypeRepr.of[Option[Any]].typeSymbol
     val ArraySym = TypeRepr.of[Array[Any]].typeSymbol
 
-    // Spark's leaf table, in Spark's order (ScalaReflection.encoderFor). First `<:<` match wins.
+    // Spark's leaf types, in Spark's order. The first match wins.
     val sparkLeaves: List[(TypeRepr, Enc)] = List(
       TypeRepr.of[Boolean] -> any('{ PrimitiveBooleanEncoder }),
       TypeRepr.of[Byte] -> any('{ PrimitiveByteEncoder }),
@@ -119,8 +106,7 @@ object QuotedAgnosticDerivation:
       TypeRepr.of[Geography] -> any('{ DEFAULT_GEOGRAPHY_ENCODER }),
       TypeRepr.of[Geometry] -> any('{ DEFAULT_GEOMETRY_ENCODER }),
       TypeRepr.of[Row] -> any('{ UnboundRowEncoder }),
-      // Beyond Spark (its reflection rejects these): lossless String-backed TransformingEncoders,
-      // the same encoders AgnosticDerivation and AgnosticEncoderBridge produce.
+      // Beyond Spark, which rejects these: stored as strings, as `AgnosticDerivation` does.
       TypeRepr.of[java.util.UUID] -> any('{ uuidEncoder }),
       TypeRepr.of[java.time.OffsetDateTime] -> any('{ offsetDateTimeEncoder }),
       TypeRepr.of[java.time.ZonedDateTime] -> any('{ zonedDateTimeEncoder })
@@ -129,16 +115,15 @@ object QuotedAgnosticDerivation:
     def firstMatch(t: TypeRepr, table: List[(TypeRepr, Enc)]): Option[Enc] =
       table.collectFirst { case (leaf, enc) if t <:< leaf => enc }
 
-    // One local method per distinct product type below the root, plus one per further
-    // `fieldsPerMethod` fields of a wide product. A single expression for the whole tree would hit
-    // the JVM's 64 KB method limit on wide or nested types, and would repeat a type's code at every
-    // place the type occurs.
+    // Each distinct product type below the root gets one local method, and a wide product gets
+    // one more per `fieldsPerMethod` fields. One expression for the whole tree would pass the
+    // JVM's 64 KB method limit, and would repeat a type's code wherever the type occurs.
     val methods = ListBuffer.empty[Statement]
     val productMethods = ListBuffer.empty[(TypeRepr, Symbol)]
     val fieldsPerMethod = 32
 
-    /** Spark's `createIterableEncoder`: the runtime class is the type's own class when its
-      * companion has a `newBuilder`, else the `fallback` (`scala.collection.Seq` / `Set`).
+    /** Spark's `createIterableEncoder`: the type's own class if its companion has a `newBuilder`,
+      * else the `fallback`.
       */
     def iterable(
         t: TypeRepr,
@@ -158,8 +143,7 @@ object QuotedAgnosticDerivation:
       })
 
     def enumLike(t: TypeRepr, cases: List[Symbol]): Enc =
-      // Reference each case *value* directly — the decode table is generated code, not
-      // `Class.forName(…).getMethod("valueOf")`.
+      // The decode table refers to each case value directly, with no reflection.
       val values: List[Expr[AnyRef]] = cases.map { c =>
         val term = if c.isTerm then c else c.companionModule
         Ref(term).asExprOf[AnyRef]
@@ -200,8 +184,8 @@ object QuotedAgnosticDerivation:
         }
         call[AgnosticEncoder[Any]](m)
 
-    /** Spark's `getConstructorParameters`: name, declared type (type parameters not substituted)
-      * and actual type of every primary-constructor parameter, over all parameter lists.
+    /** Spark's `getConstructorParameters`: the name, declared type and actual type of every
+      * primary-constructor parameter, over all parameter lists.
       */
     def constructorParams(t: TypeRepr, path: List[String]): List[(String, TypeRepr, TypeRepr)] =
       val sym = t.typeSymbol
@@ -254,10 +238,9 @@ object QuotedAgnosticDerivation:
                 "and cannot be used as field name.",
               path
             )
-          // Spark's getConstructorParameters: a field *declared* as a value class (`extends AnyVal`)
-          // is replaced by the value class's underlying field type (its erased representation). A
+          // A field declared as a value class is replaced by its underlying type, as in Spark. A
           // field declared as a type parameter (`_2` of `(Int, Meters)`) holds the boxed value
-          // class, which encodes as a product.
+          // class, which is a product.
           val fieldT =
             if isValueClass(declared) then
               val valueT = actual.dealias
@@ -271,14 +254,13 @@ object QuotedAgnosticDerivation:
           '{ val e = $child; EncoderField(${ Expr(name) }, e, e.nullable, Metadata.empty) }
       }
       val cls = classOfExpr(t)
-      // Spark computes `Option(OuterScopes.getOuterScope(cls))` at run time; it is non-null only for
-      // a member class of a class (directly, or through objects), which is known statically.
+      // Only a member class of a class has an outer pointer, which is known at compile time.
       def insideClass(s: Symbol): Boolean =
         val owner = s.maybeOwner
         owner.isClassDef && (!owner.flags.is(Flags.Module) || insideClass(owner))
       val outer: Expr[Option[() => AnyRef]] =
         if insideClass(sym) then '{ Option(OuterScopes.getOuterScope($cls)) } else '{ None }
-      // Cons cells directly (as the Mirror form does), not `List(…)` — that allocates a varargs array.
+      // Cons cells, because `List(…)` would allocate a varargs array.
       def cons(fs: List[Expr[EncoderField]], tail: Expr[List[EncoderField]]) =
         fs.foldRight(tail)((f, acc) => '{ $f :: $acc })
       val chunks = fields.grouped(fieldsPerMethod).toList
@@ -289,16 +271,16 @@ object QuotedAgnosticDerivation:
             call[List[EncoderField]](localMethod("fields", cons(fs, tail)))
           }
           cons(first, rest)
-      // Spark consults `UDTRegistration` before it treats a type as a product. The registry can change
-      // at run time, so this check is left to the generated code, ahead of building any field.
+      // Spark checks `UDTRegistration` before it treats a type as a product. The registry can
+      // change at run time, so the generated code checks it, before building any field.
       val name = Expr(sparkName(sym))
       any('{
         if UDTRegistration.exists($name) then registeredUdtEncoder($name)
         else ProductEncoder(ClassTag[Any]($cls), $fieldList, $outer)
       })
 
-    /** The name Spark keys `UDTRegistration` by: Scala's full name, each part encoded as in the
-      * class file (`A$plusB`), with no `$` after an enclosing object.
+    /** The name `UDTRegistration` uses: the Scala full name, each part encoded as in the class file
+      * (`A$plusB`), with no `$` after an enclosing object.
       */
     def sparkName(s: Symbol): String =
       val simple = if s.flags.is(Flags.Module) then s.name.stripSuffix("$") else s.name
@@ -313,8 +295,8 @@ object QuotedAgnosticDerivation:
     def walk(t0: TypeRepr, seen: List[TypeRepr], path: List[String]): Enc =
       val t = t0.widenTermRefByName.dealias
       val sym = t.typeSymbol
-      // An inferred root `Nothing` is a missing type argument. Below the root (`Option[Nothing]`,
-      // the type of `None`), Spark's first case gives `NullEncoder`.
+      // `Nothing` at the root is a missing type argument. Below the root (`Option[Nothing]`) it
+      // is `NullEncoder`, as in Spark.
       if t =:= TypeRepr.of[Nothing] && path.sizeIs == 1 then
         abort("Cannot derive an AgnosticEncoder for Nothing.", path)
       // Spark: "this must be the first case" — everything is a subtype of Null's supertypes.
@@ -355,8 +337,8 @@ object QuotedAgnosticDerivation:
               val k = walk(kT, seen, s"map key class: \"${show(kT)}\"" :: path)
               val v = walk(vT, seen, s"map value class: \"${show(vT)}\"" :: path)
               any('{ val ve = $v; MapEncoder(${ classTagExpr(t) }, $k, ve, ve.nullable) })
-            // Scala 3 enum / sealed family: before the Product case, because every Scala 3 enum
-            // extends `scala.reflect.Enum <: Product` and would otherwise derive as an empty struct.
+            // Before the Product case: every Scala 3 enum is a `Product` and would otherwise
+            // derive as an empty struct.
             else if sym.flags
                 .is(Flags.Enum) || (sym.flags.is(Flags.Sealed) && !sym.flags.is(Flags.Case))
             then
@@ -364,7 +346,7 @@ object QuotedAgnosticDerivation:
               val singleton = (c: Symbol) => c.isTerm || c.flags.is(Flags.Module)
               if cases.nonEmpty && cases.forall(singleton) then enumLike(t, cases)
               else if isSparkType(sym) then registered(sym) // MLlib's Vector and Matrix are sealed
-              // Spark builds a trait that is a Product through its companion's `apply`, sealed or not.
+              // A trait that is a Product is built by its companion's `apply`, as in Spark.
               else if (is[Product](t) || is[DefinedByConstructorParams](t)) && hasCompanionApply(
                   sym
                 )
@@ -376,8 +358,8 @@ object QuotedAgnosticDerivation:
                   path
                 )
             else if is[Product](t) || is[DefinedByConstructorParams](t) then product(t, seen, path)
-            // Spark consults UDTRegistration for any unmatched type. Its registry holds Spark's own
-            // types (MLlib Vector/Matrix), resolvable only at run time; user types fail here instead.
+            // Spark checks UDTRegistration for any unmatched type. Only Spark's own types
+            // (MLlib Vector/Matrix) are looked up here; a user's type is rejected.
             else if isSparkType(sym) then registered(sym)
             else
               abort(
@@ -394,8 +376,7 @@ object QuotedAgnosticDerivation:
     else Block(methods.toList, result.asTerm).asExprOf[AgnosticEncoder[T]]
   end deriveImpl
 
-  // === Run-time support called by the generated code. Public only because macro expansions are
-  // inlined at the user's call site; not API. ===
+  // === Called by the generated code. Public only because the macro expands at the call site. ===
 
   val uuidEncoder: AgnosticEncoder[java.util.UUID] =
     stringBacked(ClassTag(classOf[java.util.UUID]), _.toString, java.util.UUID.fromString)

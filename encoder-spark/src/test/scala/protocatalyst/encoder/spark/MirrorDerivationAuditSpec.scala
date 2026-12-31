@@ -148,7 +148,7 @@ class MirrorDerivationAuditSpec extends FunSuite:
       "Product[scala.Tuple2](_1:Option[PrimitiveIntEncoder]?,_2:Option[NullEncoder]?)"
     )
     assertEquals(roundTrip(enc, (Some(1), None)), (Some(1), None))
-  test("the root type resolves as a field does: Option, Some, collections, leaves, Java enums"):
+  test("Option, Some, collections, leaves and Java enums derive at the root as in a field"):
     assertEquals(canonical(deriveAgnosticEncoder[Some[Int]]), "Option[PrimitiveIntEncoder]")
     assertEquals(canonical(deriveAgnosticEncoder[Option[Int]]), "Option[PrimitiveIntEncoder]")
     assertEquals(deriveAgnosticEncoder[Int], PrimitiveIntEncoder)
@@ -161,7 +161,16 @@ class MirrorDerivationAuditSpec extends FunSuite:
       deriveAgnosticEncoder[java.util.concurrent.TimeUnit],
       JavaEnumEncoder(scala.reflect.classTag[java.util.concurrent.TimeUnit])
     )
+    assertEquals(
+      deriveAgnosticEncoder[JavaBased],
+      JavaEnumEncoder(scala.reflect.classTag[JavaBased])
+    )
     assertEquals(roundTrip(deriveAgnosticEncoder[Option[Int]], Some(1)), Some(1))
+  test("a given defined by deriving its own type does not resolve to itself"):
+    given own: AgnosticEncoder[Level0] = deriveAgnosticEncoder[Level0]
+    assertEquals(canonical(own), canonical(QuotedAgnosticDerivation.deriveAgnosticEncoder[Level0]))
+  test("a missing type argument (Nothing at the root) is a compile error"):
+    assert(typeCheckErrors("deriveAgnosticEncoder[Nothing]").head.message.contains("Nothing"))
   test("Option[Nothing] and Seq[Nothing] fields are NullEncoder elements, as in Spark"):
     assertEquals(
       canonical(deriveAgnosticEncoder[(Option[Nothing], Seq[Nothing])]),

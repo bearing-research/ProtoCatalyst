@@ -563,6 +563,9 @@ case class Level7(a: Int, x: Level6)
 case class Level8(a: Int, x: Level7)
 case class Level9(a: Int, x: Level8)
 
+// A Scala 3 enum that is also a Java enum: `JavaEnumEncoder`, at the root and as a field.
+enum JavaBased extends java.lang.Enum[JavaBased] { case X, Y }
+
 /** Shared canonical dump + golden loader for the parity specs (same yardstick as
   * `AgnosticParityFixtures.canonical` on the 2.13 side, plus Scala-3-only node kinds).
   */
