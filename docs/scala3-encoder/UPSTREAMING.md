@@ -148,8 +148,9 @@ conventions for a Scala-3 build are Spark's to decide; everything else is concre
 ### Step 1 — drop the file into `sql-api`
 
 Place the chosen file in the **`sql-api`** module (where `AgnosticEncoder` already lives),
-package **`org.apache.spark.sql.catalyst.encoders`**, as a **Scala-3-only** source. The *only* edit to
-the file is its package line:
+package **`org.apache.spark.sql.catalyst.encoders`**, as a **Scala-3-only** source. To build
+against 4.3.0, the *only* edit to the file is its package line. For Spark master, apply
+`tools/spark-master/derivation.patch` instead, which also adds master's UUID and FILE types (Step 5):
 
 ```diff
 - package protocatalyst.encoder.spark
@@ -265,7 +266,29 @@ build/sbt "catalyst/testOnly *Encoder*"   # Spark's existing encoder suite
 # … plus the typed-Dataset suite — the definitive proof Step 3's wall was the last derivation obstacle.
 ```
 
-These are Spark's *own* tests; passing them is the bar. (In this repo the same property is checked, for
+These are Spark's *own* tests; passing them is the bar. `DerivedEncoderSuite` already runs their cases
+here, on Scala 3 and in ScalaTest, with generated code and with the interpreter. It is written to be
+taken into Spark with the derivation; its header says what to change. The other specs in
+`encoder-spark` stay here: they use munit, golden files and ProtoCatalyst types.
+
+What it showed (2026-12-31, also run against Spark master `d80ba287`):
+
+- The quoted form passes every case. The `Mirror` form cannot derive 32 of the 148 value cases (value
+  classes, `scala.Enumeration`, UDTs, a companion-built trait).
+- Spark's SPARK-40385 case (`ScroogeLikeExample`) fails on unpatched Spark in interpreted mode, for
+  either form, until `findConstructor` stops using Scala 2 reflection (§4). So that change is needed
+  for Spark's own suite to pass on Scala 3.
+- Two of Spark's tests expect a run-time error (a field of type `Any`, a trait with no usable
+  companion `apply`). These are compile errors now, so the tests need a Scala 3 version.
+- Master has two leaves that 4.3.0 lacks: `UuidEncoder` (when `isUuidTypeEnabled`, and no UDT is
+  registered for `UUID`) and `FileRefEncoder`. `tools/spark-master/derivation.patch` adds both to both
+  forms, and `MasterTypesSuite` there tests them on master. The patch is the whole edit for Spark's
+  tree: the package line, these two leaves, and Spark's private
+  `ExecutionErrors.cannotFindEncoderForTypeError`.
+- The drop-ins also accept `OffsetDateTime` and `ZonedDateTime`, as strings. Spark rejects them, so
+  decide whether to keep them.
+
+(In this repo the same property is checked, for
 each form, by `AgnosticDerivationSpec` / `QuotedAgnosticDerivationSpec` — the derived encoder is
 structurally identical to goldens generated from Spark's reflective `ScalaReflection.encoderFor` —
 `RowBytesParitySpec` (same `UnsafeRow` bytes), and round-trip tests (`ExecutionWallSpec`, the same corpus
@@ -278,7 +301,7 @@ exactly how `Dataset[T]` uses an encoder: `ExpressionEncoder(enc).resolveAndBind
 
 | Change | Spark module | Size |
 |---|---|---|
-| Add `QuotedAgnosticDerivation.scala` or `AgnosticDerivation.scala` (rename package only) | `sql-api` | one file (~355 or ~280 code lines) |
+| Add `QuotedAgnosticDerivation.scala` or `AgnosticDerivation.scala` (with `tools/spark-master/derivation.patch`) | `sql-api` | one file (~355 or ~280 code lines) |
 | Wire `ExpressionEncoder.apply[T]()` → `deriveAgnosticEncoder[T]` (Scala 3) | `catalyst` | a few lines |
 | ~~De-reflect `ScalaReflection` (#25896)~~ — **upstream: [SPARK-57548]** | `sql-api` | 2 lines, already landed on master |
 | Drop the `~16` `TypeTag` bounds (forced by Scala 3) | `sql-api` / `catalyst` / `sql-core` | enumerable |
@@ -354,7 +377,7 @@ path that is already pure Java reflection (`ConstructorUtils.getMatchingAccessib
 `universe.TermName("apply")`) to find a companion-object `apply`. Ordinary case classes resolve via the
 Java primary path and never reach it (which is why the 2-line patch suffices and the test corpus proves
 it honestly); the fallback only matters for **private-constructor / companion-`apply` "smart
-constructor" types**. Still reflective in 4.3.0 and not part of either upstream fix.
+constructor" types**. One of Spark's own encoder tests is such a type (SPARK-40385, §3 Step 5). Still reflective in 4.3.0 and not part of either upstream fix.
 
 **This follow-up is implemented in the reference patch**
 ([`spark-reflection-patch/…/ScalaReflection.scala`](../../spark-reflection-patch/src/main/scala/org/apache/spark/sql/catalyst/ScalaReflection.scala),

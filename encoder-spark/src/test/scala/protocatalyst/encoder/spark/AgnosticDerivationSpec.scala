@@ -7,6 +7,8 @@ import scala.compiletime.testing.typeChecks
 import munit.FunSuite
 import org.apache.spark.sql.catalyst.encoders.{AgnosticEncoder, ExpressionEncoder}
 import org.apache.spark.sql.catalyst.encoders.AgnosticEncoders.*
+import org.apache.spark.sql.types.{DataType, StringType, UDTRegistration, UserDefinedType}
+import org.apache.spark.unsafe.types.UTF8String
 
 import protocatalyst.encoder.spark.AgnosticDerivation.{deriveAgnosticEncoder, given}
 import protocatalyst.encoder.spark.ParityCanonical.canonical
@@ -91,6 +93,24 @@ class AgnosticDerivationSpec extends FunSuite:
       "Transforming[java.time.ZonedDateTime,StringEncoder]"
     )
 
+  test("a UDT registered for UUID wins over the String encoding, as in Spark"):
+    val name = classOf[java.util.UUID].getName
+    val udtMap = UDTRegistration.getClass.getDeclaredMethod("udtMap")
+    udtMap.setAccessible(true)
+    val registry =
+      udtMap.invoke(UDTRegistration).asInstanceOf[scala.collection.mutable.Map[String, String]]
+    UDTRegistration.register(name, classOf[UuidTestUDT].getName)
+    try
+      assert(deriveAgnosticEncoder[java.util.UUID].isInstanceOf[UDTEncoder[?]])
+      assert(
+        QuotedAgnosticDerivation.deriveAgnosticEncoder[java.util.UUID].isInstanceOf[UDTEncoder[?]]
+      )
+    finally registry -= name // The registry is global, and has no way to unregister.
+    assertEquals(
+      canonical(deriveAgnosticEncoder[java.util.UUID]),
+      "Transforming[java.util.UUID,StringEncoder]"
+    )
+
   // The upstream-only improvement over the runtime bridge: a data-carrying ADT is rejected at
   // COMPILE time, not at invocation. (The bridge throws IllegalArgumentException at runtime.)
   test("data-carrying Scala 3 ADT → COMPILE error (Spark has no sum-type encoder)"):
@@ -109,3 +129,9 @@ class AgnosticDerivationSpec extends FunSuite:
     )
 
 end AgnosticDerivationSpec
+
+class UuidTestUDT extends UserDefinedType[java.util.UUID]:
+  override def sqlType: DataType = StringType
+  override def userClass: Class[java.util.UUID] = classOf[java.util.UUID]
+  override def serialize(id: java.util.UUID): Any = UTF8String.fromString(id.toString)
+  override def deserialize(datum: Any): java.util.UUID = java.util.UUID.fromString(datum.toString)

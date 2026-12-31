@@ -72,7 +72,7 @@ object AgnosticDerivation:
             "unboxed), String, Array[Byte], Scala/Java/Spark decimals, BigInt/BigInteger, " +
             "CalendarInterval, temporal (LocalDate/Date/Instant/Timestamp/LocalDateTime/LocalTime/" +
             "Duration/Period), VariantVal, Geometry/Geography, Row, UUID, Offset/ZonedDateTime, Java " +
-            "enums, Option, Array, any Seq/Set/immutable Map subtype, case classes, tuples, Scala 3 " +
+            "enums, Option, Array, any Seq/Set/Map subtype, case classes, tuples, Scala 3 " +
             "enums and sealed families of case objects. Not supported: value-class fields, " +
             "scala.Enumeration, recursive types."
         )
@@ -343,16 +343,28 @@ object AgnosticDerivation:
   given javaEnum[E <: java.lang.Enum[E]](using ct: ClassTag[E]): AgnosticEncoder[E] =
     JavaEnumEncoder(ct)
 
-  // Beyond Spark, which rejects these: stored as strings, as `AgnosticEncoderBridge` does.
-  given AgnosticEncoder[java.util.UUID] =
+  // Beyond Spark, which rejects these unless a UDT is registered: stored as strings, as
+  // `AgnosticEncoderBridge` does. `DummyImplicit` makes each a method, so the registry is read at
+  // every derivation.
+  given uuid(using DummyImplicit): AgnosticEncoder[java.util.UUID] = registeredOr(uuidString)
+  given offsetDateTime(using DummyImplicit): AgnosticEncoder[java.time.OffsetDateTime] =
+    registeredOr(offsetDateTimeString)
+  given zonedDateTime(using DummyImplicit): AgnosticEncoder[java.time.ZonedDateTime] =
+    registeredOr(zonedDateTimeString)
+
+  private def registeredOr[T](enc: AgnosticEncoder[T]): AgnosticEncoder[T] =
+    val udt = udtOf(enc.clsTag)
+    if udt != null then udt else enc
+
+  private val uuidString: AgnosticEncoder[java.util.UUID] =
     stringBacked(classTag[java.util.UUID], _.toString, s => java.util.UUID.fromString(s))
-  given AgnosticEncoder[java.time.OffsetDateTime] =
+  private val offsetDateTimeString: AgnosticEncoder[java.time.OffsetDateTime] =
     stringBacked(
       classTag[java.time.OffsetDateTime],
       _.toString,
       s => java.time.OffsetDateTime.parse(s)
     )
-  given AgnosticEncoder[java.time.ZonedDateTime] =
+  private val zonedDateTimeString: AgnosticEncoder[java.time.ZonedDateTime] =
     stringBacked(
       classTag[java.time.ZonedDateTime],
       _.toString,
@@ -389,7 +401,7 @@ object AgnosticDerivation:
   given AgnosticEncoder[None.type] =
     OptionEncoder(NullEncoder).asInstanceOf[AgnosticEncoder[None.type]]
 
-  // Spark accepts any `Seq`, `Set` or immutable `Map` subtype and keeps the type's own class.
+  // Spark accepts any `Seq`, `Set` or `Map` subtype, mutable or not, and keeps the type's own class.
   inline given seqAgnostic[C[x] <: scala.collection.Seq[x], T]: AgnosticEncoder[C[T]] =
     iterable(summonAgnostic[T], summonInline[ClassTag[C[T]]])
   inline given setAgnostic[C[x] <: scala.collection.Set[x], T]: AgnosticEncoder[C[T]] =
@@ -403,7 +415,7 @@ object AgnosticDerivation:
   private def array[E](e: AgnosticEncoder[E]): AgnosticEncoder[Array[E]] =
     ArrayEncoder(e, e.nullable)
 
-  inline given mapAgnostic[C[k, v] <: Map[k, v], K, V]: AgnosticEncoder[C[K, V]] =
+  inline given mapAgnostic[C[k, v] <: scala.collection.Map[k, v], K, V]: AgnosticEncoder[C[K, V]] =
     mapEnc(summonAgnostic[K], summonAgnostic[V], summonInline[ClassTag[C[K, V]]])
   private def mapEnc[C, K, V](
       k: AgnosticEncoder[K],
