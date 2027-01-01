@@ -131,7 +131,7 @@ conventions for a Scala-3 build are Spark's to decide; everything else is concre
   | | `scala.quoted` | `Mirror`/`inline` |
   |---|---|---|
   | File | [`QuotedAgnosticDerivation.scala`](../../encoder-spark/src/main/scala/protocatalyst/encoder/spark/QuotedAgnosticDerivation.scala) | [`AgnosticDerivation.scala`](../../encoder-spark/src/main/scala/protocatalyst/encoder/spark/AgnosticDerivation.scala) |
-  | Code lines | ~355 | ~280 |
+  | Code lines | ~370 | ~310 |
   | Imports beyond Spark's encoder model | `scala.quoted`, `reflect.{ClassTag, NameTransformer}`, `javax.lang.model.SourceVersion` (as Spark uses) | `scala.compiletime`, `deriving.Mirror`, `reflect.ClassTag` |
   | Entry point | `inline def deriveAgnosticEncoder[T]: AgnosticEncoder[T]` | `inline def deriveAgnosticEncoder[T](using Mirror.Of[T]): AgnosticEncoder[T]`, plus `import AgnosticDerivation.given` |
 
@@ -307,7 +307,7 @@ exactly how `Dataset[T]` uses an encoder: `ExpressionEncoder(enc).resolveAndBind
 
 | Change | Spark module | Size |
 |---|---|---|
-| Add `QuotedAgnosticDerivation.scala` or `AgnosticDerivation.scala` (with `tools/spark-master/derivation.patch`) | `sql-api` | one file (~355 or ~280 code lines) |
+| Add `QuotedAgnosticDerivation.scala` or `AgnosticDerivation.scala` (with `tools/spark-master/derivation.patch`) | `sql-api` | one file (~370 or ~310 code lines) |
 | Wire `ExpressionEncoder.apply[T]()` → `deriveAgnosticEncoder[T]` (Scala 3) | `catalyst` | a few lines |
 | ~~De-reflect `ScalaReflection` (#25896)~~ — **upstream: [SPARK-57548]** | `sql-api` | 2 lines, already landed on master |
 | Drop the `~16` `TypeTag` bounds (forced by Scala 3) | `sql-api` / `catalyst` / `sql-core` | enumerable |

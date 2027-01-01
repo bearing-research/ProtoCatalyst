@@ -23,7 +23,7 @@ Scala 3 offers two reflection-free ways to replace Spark's `ScalaReflection.enco
 | Mechanism | Implicit resolution: `summonFrom`/`summonInline` over `given AgnosticEncoder[X]` leaves, `Mirror.ProductOf`/`SumOf` for structure | A compile-time recursive walk over `quotes.reflect.TypeRepr`, emitting the `AgnosticEncoder` constructor tree |
 | Relation to Spark's code | A new algorithm (typeclass-style) | A transliteration of `encoderFor(tpe, seenTypeSet, path)`: the same case order, the same `<:<` tests and the same error conditions, with `universe.Type` replaced by `TypeRepr` |
 | Call site | `import AgnosticDerivation.given`; `deriveAgnosticEncoder[T]` | `deriveAgnosticEncoder[T]`; no import, no `Mirror` bound |
-| Size | 433 lines (293 non-comment) | 460 lines (355 non-comment); Spark's `encoderFor` body is ~142 |
+| Size | 424 lines (312 non-comment) | 465 lines (371 non-comment); Spark's `encoderFor` body is ~142 |
 | Dependencies | Spark encoder model + stdlib | Spark encoder model + stdlib + `javax.lang.model.SourceVersion` (as Spark uses) |
 | Drop-in guard | ✅ `dropInGuard` module: recompiled under `org.apache.spark.sql.catalyst.encoders` on a Spark-only classpath | ✅ same module |
 
@@ -121,7 +121,7 @@ derives from its `Mirror` without looking for a `given` of its own type, so
 ### 1d. Everything else checks out
 All 22 Spark goldens except `ScalaEnum` and `ValueClass` match, structurally and byte for byte.
 Every corpus type round-trips through Spark's real serializer and deserializer. The full
-`encoderSpark` suite passes (339 tests).
+`encoderSpark` suite passes (993 tests).
 
 ---
 
@@ -303,7 +303,7 @@ is the M1's order of magnitude. On this machine every form costs about 5–12 ms
 | Throughput, 1 thread (Lineitem / Mixed) | 11.5 M / 1.93 M ops/s | 18.4 M / 2.26 M ops/s |
 | Bytecode per call site | 1,473 B | 1,330 B |
 | Warm scalac per type | ~12 ms | ~5.4 ms |
-| Source size | 293 code lines | 355 code lines |
+| Source size | 312 code lines | 371 code lines |
 | Call-site ceremony | `import …AgnosticDerivation.given` | none |
 | User-supplied leaf `given`s | yes (implicit search) | no (like Spark's `encoderFor`) |
 

@@ -52,7 +52,7 @@ results wherever both work. Which one to propose to Spark is still open.
 
 | | `scala.quoted` form | `Mirror` form |
 |---|---|---|
-| File | [`QuotedAgnosticDerivation.scala`](encoder-spark/src/main/scala/protocatalyst/encoder/spark/QuotedAgnosticDerivation.scala) (~355 code lines) | [`AgnosticDerivation.scala`](encoder-spark/src/main/scala/protocatalyst/encoder/spark/AgnosticDerivation.scala) (~280 code lines) |
+| File | [`QuotedAgnosticDerivation.scala`](encoder-spark/src/main/scala/protocatalyst/encoder/spark/QuotedAgnosticDerivation.scala) (~370 code lines) | [`AgnosticDerivation.scala`](encoder-spark/src/main/scala/protocatalyst/encoder/spark/AgnosticDerivation.scala) (~310 code lines) |
 | How it works | A macro that walks the type the same way `encoderFor` does, case for case. A reviewer can read the two side by side. | Scala 3's typeclass machinery: a `given` encoder for each basic type, and the compiler's `Mirror` description of each case class. |
 | How you call it | `deriveAgnosticEncoder[T]` | `import AgnosticDerivation.given`, then `deriveAgnosticEncoder[T]` |
 | Extra coverage | Also handles `scala.Enumeration`, value classes, user-defined types (UDTs) that are not case classes, and reports Spark's own errors at compile time | None. Those shapes are invisible to a `Mirror`. |
