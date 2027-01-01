@@ -1,12 +1,13 @@
 --- a/encoder-spark/src/main/scala/protocatalyst/encoder/spark/AgnosticDerivation.scala
 +++ b/encoder-spark/src/main/scala/protocatalyst/encoder/spark/AgnosticDerivation.scala
-@@ -1,18 +1,21 @@
+@@ -1,4 +1,4 @@
 -package protocatalyst.encoder.spark
 +package org.apache.spark.sql.catalyst.encoders
  
  import java.lang.reflect.Modifier
  
- import scala.compiletime.*
+@@ -6,14 +6,17 @@
+ import scala.compiletime.ops.int.>
  import scala.compiletime.ops.string.Matches
  import scala.deriving.Mirror
 -import scala.reflect.{ClassTag, classTag}
@@ -24,7 +25,25 @@
    Geography,
    Geometry,
    Metadata,
-@@ -71,8 +74,8 @@
+@@ -67,17 +70,28 @@
+       case enc: AgnosticEncoder[T] => enc
+       case p: Mirror.ProductOf[T]  => deriveProduct[T](p, summonInline[ClassTag[T]])
+       case s: Mirror.SumOf[T]      => deriveSum[T](s, summonInline[ClassTag[T]])
+-      case _                       =>
++      // Spark checks UDTRegistration for any unmatched type. The registry is filled at run time,
++      // so a class with no encoder is looked up there, and is an error only then.
++      // `Any`, `AnyRef`, value types, `scala.Enumeration`, and a product or collection that could
++      // not be derived stay compile errors.
++      case _: (AnyRef <:< T)               => noEncoder()
++      case _: (T <:< NotRegistrable)       => noEncoder()
++      case _: (T <:< AnyRef)               => registeredUdt[T](using summonInline[ClassTag[T]])
++      case _                               => noEncoder()
++    }
++
++  private type NotRegistrable = Enumeration#Value | Product | Iterable[Any] | Array[?]
++
++  private inline def noEncoder(): Nothing =
+         error(
            "Cannot find or derive an AgnosticEncoder for this type. Supported: primitives (boxed and " +
              "unboxed), String, Array[Byte], Scala/Java/Spark decimals, BigInt/BigInteger, " +
              "CalendarInterval, temporal (LocalDate/Date/Instant/Timestamp/LocalDateTime/LocalTime/" +
@@ -35,7 +54,11 @@
              "enums and sealed families of case objects. Not supported: value-class fields, " +
              "scala.Enumeration, recursive types."
          )
-@@ -335,6 +338,7 @@
+-    }
+ 
+   // === Product (case class / tuple) ===
+ 
+@@ -345,6 +359,7 @@
    given sparkDecimal: AgnosticEncoder[Decimal] = DEFAULT_SPARK_DECIMAL_ENCODER
    given AgnosticEncoder[CalendarInterval] = CalendarIntervalEncoder
    given AgnosticEncoder[VariantVal] = VariantEncoder
@@ -43,7 +66,7 @@
    given AgnosticEncoder[Geography] = DEFAULT_GEOGRAPHY_ENCODER
    given AgnosticEncoder[Geometry] = DEFAULT_GEOMETRY_ENCODER
    given AgnosticEncoder[Row] = UnboundRowEncoder
-@@ -343,50 +347,24 @@
+@@ -353,50 +368,24 @@
    given javaEnum[E <: java.lang.Enum[E]](using ct: ClassTag[E]): AgnosticEncoder[E] =
      JavaEnumEncoder(ct)
  
@@ -65,7 +88,8 @@
 +    registeredUdt
    given zonedDateTime(using DummyImplicit): AgnosticEncoder[java.time.ZonedDateTime] =
 -    registeredOr(zonedDateTimeString)
--
++    registeredUdt
+ 
 -  private def registeredOr[T](enc: AgnosticEncoder[T]): AgnosticEncoder[T] =
 -    val udt = udtOf(enc.clsTag)
 -    if udt != null then udt else enc
@@ -84,8 +108,7 @@
 -      _.toString,
 -      s => java.time.ZonedDateTime.parse(s)
 -    )
-+    registeredUdt
- 
+-
 -  private def stringBacked[T](
 -      ct: ClassTag[T],
 -      encode0: Any => String,
@@ -129,7 +152,7 @@
    Geography,
    Geometry,
    Metadata,
-@@ -89,6 +92,7 @@
+@@ -90,6 +93,7 @@
      )
      val sparkScalars: List[(TypeRepr, Enc)] = List(
        TypeRepr.of[String] -> any('{ StringEncoder }),
@@ -137,7 +160,7 @@
        TypeRepr.of[Decimal] -> any('{ DEFAULT_SPARK_DECIMAL_ENCODER }),
        TypeRepr.of[BigDecimal] -> any('{ DEFAULT_SCALA_DECIMAL_ENCODER }),
        TypeRepr.of[java.math.BigDecimal] -> any('{ DEFAULT_JAVA_DECIMAL_ENCODER }),
-@@ -104,14 +108,15 @@
+@@ -105,14 +109,15 @@
        TypeRepr.of[java.time.LocalDateTime] -> any('{ LocalDateTimeEncoder }),
        TypeRepr.of[java.time.LocalTime] -> any('{ DEFAULT_LOCAL_TIME_ENCODER }),
        TypeRepr.of[VariantVal] -> any('{ VariantEncoder }),
@@ -158,7 +181,46 @@
      )
  
      def firstMatch(t: TypeRepr, table: List[(TypeRepr, Enc)]): Option[Enc] =
-@@ -380,43 +385,11 @@
+@@ -293,6 +298,17 @@
+       else sparkName(owner) + "." + encoded
+ 
+     def isSparkType(s: Symbol): Boolean = s.fullName.startsWith("org.apache.spark.")
++    /** A class that a UDT can be registered for. `Any`, `AnyRef`, `Unit`, `Char`, type parameters
++      * and union types cannot be encoded whatever is registered, so they stay compile errors.
++      */
++    def registrable(t: TypeRepr): Boolean =
++      val s = t.typeSymbol
++      val plainClass = t match
++        case _: AndOrType => false
++        case _            => s.isClassDef
++      plainClass && !defn.ScalaPrimitiveValueClasses.contains(s) &&
++      !List(defn.AnyClass, defn.AnyValClass, defn.AnyRefClass, defn.ObjectClass, defn.MatchableClass)
++        .contains(s)
+     def registered(s: Symbol): Enc = any('{ registeredUdtEncoder(${ Expr(sparkName(s)) }) })
+ 
+     /** `A *: B *: EmptyTuple` is `(A, B)`. A tuple of more than 22 elements, or of unknown length,
+@@ -375,6 +391,7 @@
+                   sym
+                 )
+               then product(t, seen, path)
++              else if !is[Product](t) && registrable(t) then registered(sym)
+               else
+                 abort(
+                   s"Cannot derive an AgnosticEncoder for the data-carrying ADT ${show(t)}: Spark's " +
+@@ -382,9 +399,9 @@
+                   path
+                 )
+             else if is[Product](t) || is[DefinedByConstructorParams](t) then product(t, seen, path)
+-            // Spark checks UDTRegistration for any unmatched type. Only Spark's own types
+-            // (MLlib Vector/Matrix) are looked up here; a user's type is rejected.
+-            else if isSparkType(sym) then registered(sym)
++            // Spark checks UDTRegistration for any unmatched type. The registry is filled at run
++            // time, so a class with no encoder is looked up there, and is an error only then.
++            else if isSparkType(sym) || registrable(t) then registered(sym)
+             else
+               abort(
+                 s"[ENCODER_NOT_FOUND] Not found an encoder of the type ${show(t)} to Spark SQL internal " +
+@@ -402,43 +419,11 @@
  
    // === Called by the generated code. Public only because the macro expands at the call site. ===
  
@@ -207,7 +269,7 @@
  
    /** Encode a closed set of singleton values (enum cases / case objects) by name. */
    def namedValuesEncoder(
-@@ -455,11 +428,6 @@
+@@ -477,11 +462,6 @@
          val udt = udtClass.getConstructor().newInstance().asInstanceOf[UserDefinedType[Any]]
          UDTEncoder(udt, udt.getClass)
        case None =>

@@ -68,6 +68,7 @@ object QuotedAgnosticDerivation:
     val MapSym = TypeRepr.of[scala.collection.Map[Any, Any]].typeSymbol
     val OptionSym = TypeRepr.of[Option[Any]].typeSymbol
     val ArraySym = TypeRepr.of[Array[Any]].typeSymbol
+    val ConsSym = Symbol.requiredClass("scala.*:")
 
     // Spark's leaf types, in Spark's order. The first match wins.
     val sparkLeaves: List[(TypeRepr, Enc)] = List(
@@ -294,8 +295,29 @@ object QuotedAgnosticDerivation:
     def isSparkType(s: Symbol): Boolean = s.fullName.startsWith("org.apache.spark.")
     def registered(s: Symbol): Enc = any('{ registeredUdtEncoder(${ Expr(sparkName(s)) }) })
 
+    /** `A *: B *: EmptyTuple` is `(A, B)`. A tuple of more than 22 elements, or of unknown length,
+      * has no class to build.
+      */
+    def tupleClass(t: TypeRepr, path: List[String]): TypeRepr =
+      def elements(tuple: TypeRepr): Option[List[TypeRepr]] = tuple.dealias match
+        case AppliedType(cons, List(head, tail)) if cons.typeSymbol == ConsSym =>
+          elements(tail).map(head :: _)
+        case empty if empty =:= TypeRepr.of[EmptyTuple]     => Some(Nil)
+        case tupleN if defn.isTupleClass(tupleN.typeSymbol) => Some(tupleN.typeArgs)
+        case _                                              => None
+      if t.typeSymbol != ConsSym then t
+      else
+        elements(t) match
+          case Some(es) if es.sizeIs <= 22 => defn.TupleClass(es.size).typeRef.appliedTo(es)
+          case _                           =>
+            abort(
+              s"Cannot derive an AgnosticEncoder for the tuple ${show(t)}: Spark encodes tuples of " +
+                "up to 22 elements.",
+              path
+            )
+
     def walk(t0: TypeRepr, seen: List[TypeRepr], path: List[String]): Enc =
-      val t = t0.widenTermRefByName.dealias
+      val t = tupleClass(t0.widenTermRefByName.dealias, path)
       val sym = t.typeSymbol
       // `Nothing` at the root is a missing type argument. Below the root (`Option[Nothing]`) it
       // is `NullEncoder`, as in Spark.

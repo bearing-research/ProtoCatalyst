@@ -12,6 +12,10 @@ Spark master has two encoder leaves that the 4.3.0 release does not: `UuidEncode
 - `OffsetDateTime` and `ZonedDateTime` have no encoder, as in Spark, unless a UDT is registered for
   them. (ProtoCatalyst stores them as strings.) The error comes at run time, because UDTs are
   registered at run time;
+- a class with no encoder is looked up in `UDTRegistration` at run time, as in Spark, so a class
+  that is not a case class works once a UDT is registered for it. If none is, the error comes at run
+  time. (ProtoCatalyst rejects such a class at compile time.) `Any`, `AnyRef`, value types, union
+  types and type parameters are still compile errors;
 - "no encoder" errors at run time are Spark's own `ExecutionErrors.cannotFindEncoderForTypeError`,
   which is private to Spark.
 
@@ -49,7 +53,7 @@ When Spark releases these types, bump `sparkVersion`, apply the patch's UUID and
 files themselves, and move those tests into `encoder-spark`. If an edit to a derivation
 breaks the patch, `MasterPatchSpec` fails: apply the patch by hand and write it again with `diff -u`.
 
-Last run: 2026-12-31, Spark master `d80ba287`, everything passed: 655 tests in `catalyst-scala3`, and
+Last run: 2027-01-01, Spark master `d80ba287`: 663 tests passed in `catalyst-scala3`. On 2026-12-31,
 637 of Spark's own encoder, reflection and object-expression tests on Scala 2.13. Spark Connect also calls `findConstructor`; its 133
 `ArrowEncoderSuite` tests passed too. Without
 `find-constructor.patch`, SPARK-40385 fails on Scala 3 in interpreted mode.

@@ -3,6 +3,7 @@ package protocatalyst.encoder.spark
 import java.lang.reflect.Modifier
 
 import scala.compiletime.*
+import scala.compiletime.ops.int.>
 import scala.compiletime.ops.string.Matches
 import scala.deriving.Mirror
 import scala.reflect.{ClassTag, classTag}
@@ -83,6 +84,15 @@ object AgnosticDerivation:
   // Fields are built in local methods, so a wide or nested type stays under the JVM's 64 KB method
   // limit.
   private inline def deriveProduct[T](m: Mirror.ProductOf[T], ct: ClassTag[T]): AgnosticEncoder[T] =
+    summonFrom {
+      // These have a `Mirror`, but no class that Spark can build.
+      case _: (T <:< NamedTuple.AnyNamedTuple) =>
+        error("Cannot derive an AgnosticEncoder for a named tuple. Use a case class.")
+      case _: (T <:< Tuple) =>
+        inline if constValue[Tuple.Size[m.MirroredElemTypes] > 22] then
+          error("Cannot derive an AgnosticEncoder: Spark encodes tuples of up to 22 elements.")
+      case _ => ()
+    }
     def fields(): List[EncoderField] = deriveFields[m.MirroredElemTypes, m.MirroredElemLabels]
     // A UDT replaces the struct, so fields are built only when there is none.
     val udt = udtOf(ct)

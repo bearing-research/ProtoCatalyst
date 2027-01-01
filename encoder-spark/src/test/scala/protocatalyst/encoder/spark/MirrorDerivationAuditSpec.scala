@@ -111,6 +111,21 @@ class MirrorDerivationAuditSpec extends FunSuite:
 
   test("REJECTS scala.Enumeration#Value (Spark: ScalaEnumEncoder; the owner is not reachable)"):
     rejected(typeCheckErrors("AgnosticDerivation.deriveAgnosticEncoder[ScalaEnum]"))
+  // Spark looks such a class up in `UDTRegistration` at run time. The version for Spark master does
+  // the same (tools/spark-master, `MasterTypesSuite`); here it stays a compile error.
+  test("REJECTS a class that is not a case class, in both forms, at the root and as a field"):
+    rejected(typeCheckErrors("AgnosticDerivation.deriveAgnosticEncoder[NotACaseClass]"))
+    rejected(typeCheckErrors("AgnosticDerivation.deriveAgnosticEncoder[HoldsNotACaseClass]"))
+    rejected(typeCheckErrors("AgnosticDerivation.deriveAgnosticEncoder[Seq[NotACaseClass]]"))
+    assert(
+      typeCheckErrors("QuotedAgnosticDerivation.deriveAgnosticEncoder[NotACaseClass]").nonEmpty
+    )
+    assert(
+      typeCheckErrors("QuotedAgnosticDerivation.deriveAgnosticEncoder[HoldsNotACaseClass]").nonEmpty
+    )
+    assert(
+      typeCheckErrors("QuotedAgnosticDerivation.deriveAgnosticEncoder[Seq[NotACaseClass]]").nonEmpty
+    )
   test("REJECTS a value-class field (Spark: encodes the underlying type; no Mirror for AnyVal)"):
     rejected(typeCheckErrors("AgnosticDerivation.deriveAgnosticEncoder[ValueClass]"))
   test("recursive type: rejected (as Spark does), but with no type, field or cycle in the message"):
@@ -259,3 +274,6 @@ class MirrorDerivationAuditSpec extends FunSuite:
     rejected(typeCheckErrors("AgnosticDerivation.deriveAgnosticEncoder[VoidField]"))
 
 end MirrorDerivationAuditSpec
+
+class NotACaseClass(val v: Int)
+case class HoldsNotACaseClass(i: Int, c: NotACaseClass)

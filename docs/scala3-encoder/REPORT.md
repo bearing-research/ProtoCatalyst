@@ -969,8 +969,8 @@ per-user cross-version workarounds disappear one user at a time.
 ## §11b. Concrete mapping: one file upstream
 
 **The artifact upstream takes is a single self-contained file**, and it exists in two forms in
-`encoder-spark`: `AgnosticDerivation.scala` (`Mirror`/`inline`, ~280 code lines) and
-`QuotedAgnosticDerivation.scala` (`scala.quoted`, ~355 code lines).
+`encoder-spark`: `AgnosticDerivation.scala` (`Mirror`/`inline`, ~320 code lines) and
+`QuotedAgnosticDerivation.scala` (`scala.quoted`, ~390 code lines).
 Each one's entire dependency surface is Spark's own `AgnosticEncoder` model plus the Scala/JDK
 standard library (`scala.compiletime`/`deriving.Mirror` or `scala.quoted`, and `reflect.ClassTag`).
 Neither contains **any ProtoCatalyst types** — no `ProtoEncoder`, no `ProtoType`, no bridge. Rename
