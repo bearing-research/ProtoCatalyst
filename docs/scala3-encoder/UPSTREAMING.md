@@ -131,7 +131,7 @@ conventions for a Scala-3 build are Spark's to decide; everything else is concre
   | | `scala.quoted` | `Mirror`/`inline` |
   |---|---|---|
   | File | [`QuotedAgnosticDerivation.scala`](../../encoder-spark/src/main/scala/protocatalyst/encoder/spark/QuotedAgnosticDerivation.scala) | [`AgnosticDerivation.scala`](../../encoder-spark/src/main/scala/protocatalyst/encoder/spark/AgnosticDerivation.scala) |
-  | Code lines | ~370 | ~310 |
+  | Code lines | ~390 | ~320 |
   | Imports beyond Spark's encoder model | `scala.quoted`, `reflect.{ClassTag, NameTransformer}`, `javax.lang.model.SourceVersion` (as Spark uses) | `scala.compiletime`, `deriving.Mirror`, `reflect.ClassTag` |
   | Entry point | `inline def deriveAgnosticEncoder[T]: AgnosticEncoder[T]` | `inline def deriveAgnosticEncoder[T](using Mirror.Of[T]): AgnosticEncoder[T]`, plus `import AgnosticDerivation.given` |
 
@@ -280,7 +280,7 @@ What it showed (2026-12-31, also run against Spark master `d80ba287`):
   either form, until `findConstructor` stops using Scala 2 reflection (§4).
   `tools/spark-master/find-constructor.patch` is that change for master, and the case passes with it.
 - `tools/spark-master/into-spark.sh` runs the suite in Spark's own sbt build, on `SparkFunSuite`: all
-  655 tests pass on master with that patch.
+  663 tests pass on master with that patch.
 - Spark's `SparkFunSuite` does not compile with Scala 3, because it overrides ScalaTest's `test`, which
   is `inline` there. The Scala 3 port has to change it (`tools/spark-master/README.md`).
 - Two of Spark's tests expect a run-time error (a field of type `Any`, a trait with no usable
@@ -293,6 +293,12 @@ What it showed (2026-12-31, also run against Spark master `d80ba287`):
 - The drop-ins store `OffsetDateTime` and `ZonedDateTime` as strings, which is ProtoCatalyst's own
   choice. Spark rejects both types, so the patch does too (decided 2026-12-31). A UDT registered for
   either type still works.
+- Spark looks any type it has no encoder for up in `UDTRegistration`, at run time. The drop-ins do
+  that only for products and for Spark's own types, and reject other classes at compile time. The
+  patch makes both forms look the class up at run time, as Spark does (decided 2027-01-01), so a
+  class that is not a case class works once a UDT is registered for it, and is `ENCODER_NOT_FOUND`
+  at run time otherwise. `Any`, `AnyRef`, value types, union types and type parameters are still
+  compile errors there.
 
 (In this repo the same property is checked, for
 each form, by `AgnosticDerivationSpec` / `QuotedAgnosticDerivationSpec` — the derived encoder is
@@ -307,7 +313,7 @@ exactly how `Dataset[T]` uses an encoder: `ExpressionEncoder(enc).resolveAndBind
 
 | Change | Spark module | Size |
 |---|---|---|
-| Add `QuotedAgnosticDerivation.scala` or `AgnosticDerivation.scala` (with `tools/spark-master/derivation.patch`) | `sql-api` | one file (~370 or ~310 code lines) |
+| Add `QuotedAgnosticDerivation.scala` or `AgnosticDerivation.scala` (with `tools/spark-master/derivation.patch`) | `sql-api` | one file (~390 or ~320 code lines) |
 | Wire `ExpressionEncoder.apply[T]()` → `deriveAgnosticEncoder[T]` (Scala 3) | `catalyst` | a few lines |
 | ~~De-reflect `ScalaReflection` (#25896)~~ — **upstream: [SPARK-57548]** | `sql-api` | 2 lines, already landed on master |
 | Drop the `~16` `TypeTag` bounds (forced by Scala 3) | `sql-api` / `catalyst` / `sql-core` | enumerable |

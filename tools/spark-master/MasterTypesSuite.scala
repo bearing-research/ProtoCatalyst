@@ -20,6 +20,8 @@ package org.apache.spark.sql.catalyst.encoders
 import java.time.{OffsetDateTime, ZonedDateTime}
 import java.util.UUID
 
+import scala.compiletime.testing.typeCheckErrors
+
 import org.apache.spark.SparkUnsupportedOperationException
 import org.apache.spark.sql.catalyst.encoders.AgnosticDerivation.{
   deriveAgnosticEncoder => mirror,
@@ -131,6 +133,47 @@ class MasterTypesSuite extends AnyFunSuite {
     }
   }
 
+  test("a class that is registered as a UDT at run time is used, as in Spark") {
+    withUdt(classOf[Plain], classOf[PlainUDT]) {
+      roundTrip(forms[Plain], new Plain(1))
+      roundTrip(forms[HoldsPlain], HoldsPlain(1, new Plain(2)))
+      roundTrip(forms[Seq[Plain]], Seq(new Plain(1), new Plain(2)))
+      roundTrip(forms[Map[String, Option[Plain]]], Map("a" -> Some(new Plain(1)), "b" -> None))
+    }
+  }
+
+  test("a class that is not registered has no encoder at run time, as in Spark") {
+    val plain = classOf[Plain].getName
+    forms[Plain].foreach(notFound(plain, _))
+    forms[HoldsPlain].foreach(notFound(plain, _))
+    forms[Seq[Plain]].foreach(notFound(plain, _))
+    forms[java.util.Date].foreach(notFound("java.util.Date", _))
+    val nonEncodable = classOf[NonEncodable].getName
+    forms[ComplexNonEncodable1].foreach(notFound(nonEncodable, _))
+    forms[ComplexNonEncodable2].foreach(notFound(nonEncodable, _))
+    forms[ComplexNonEncodable3].foreach(notFound(nonEncodable, _))
+    forms[ComplexNonEncodable4].foreach(notFound(nonEncodable, _))
+    forms[ComplexNonEncodable5].foreach(notFound(nonEncodable, _))
+    forms[(Int, java.util.List[Int])].foreach(notFound("java.util.List", _))
+  }
+
+  test("types that no UDT can be registered for are still compile errors") {
+    assert(typeCheckErrors("quoted[Any]").nonEmpty)
+    assert(typeCheckErrors("mirror[Any]").nonEmpty)
+    assert(typeCheckErrors("quoted[AnyRef]").nonEmpty)
+    assert(typeCheckErrors("mirror[AnyRef]").nonEmpty)
+    assert(typeCheckErrors("quoted[Char]").nonEmpty)
+    assert(typeCheckErrors("mirror[Char]").nonEmpty)
+    assert(typeCheckErrors("quoted[(Int, Unit)]").nonEmpty)
+    assert(typeCheckErrors("mirror[(Int, Unit)]").nonEmpty)
+    assert(typeCheckErrors("quoted[Int | String]").nonEmpty)
+    assert(typeCheckErrors("mirror[Int | String]").nonEmpty)
+    assert(typeCheckErrors("quoted[Seq[Loop]]").nonEmpty)
+    assert(typeCheckErrors("mirror[Seq[Loop]]").nonEmpty)
+    assert(typeCheckErrors("quoted[Array[Either[Int, String]]]").nonEmpty)
+    assert(typeCheckErrors("mirror[Array[Either[Int, String]]]").nonEmpty)
+  }
+
   private def withUdt(cls: Class[?], udt: Class[?])(body: => Unit): Unit = {
     val udtMap = UDTRegistration.getClass.getDeclaredMethod("udtMap")
     udtMap.setAccessible(true)
@@ -142,6 +185,21 @@ class MasterTypesSuite extends AnyFunSuite {
   }
 }
 
+/** Not a case class and not annotated: only `UDTRegistration` can give it an encoder. */
+class Plain(val v: Int) {
+  override def equals(other: Any): Boolean = other match {
+    case p: Plain => p.v == v
+    case _        => false
+  }
+  override def hashCode: Int = v
+}
+case class HoldsPlain(i: Int, p: Plain)
+class PlainUDT extends UserDefinedType[Plain] {
+  override def sqlType: DataType = IntegerType
+  override def serialize(p: Plain): Any = p.v
+  override def deserialize(datum: Any): Plain = new Plain(datum.asInstanceOf[Int])
+  override def userClass: Class[Plain] = classOf[Plain]
+}
 case class OffsetField(i: Int, at: OffsetDateTime)
 case class ZonedField(i: Int, at: ZonedDateTime)
 case class UuidFields(id: UUID, optional: Option[UUID], ids: Seq[UUID], map: Map[UUID, UUID])

@@ -1056,11 +1056,6 @@ class DerivedEncoderSuite extends AnyFunSuite {
     notFound("NonEncodable")(quoted[ComplexNonEncodable3])
     notFound("NonEncodable")(quoted[ComplexNonEncodable4])
     notFound("NonEncodable")(quoted[ComplexNonEncodable5])
-    assert(typeCheckErrors("mirror[ComplexNonEncodable1]").nonEmpty)
-    assert(typeCheckErrors("mirror[ComplexNonEncodable2]").nonEmpty)
-    assert(typeCheckErrors("mirror[ComplexNonEncodable3]").nonEmpty)
-    assert(typeCheckErrors("mirror[ComplexNonEncodable4]").nonEmpty)
-    assert(typeCheckErrors("mirror[ComplexNonEncodable5]").nonEmpty)
   }
 
   test("AnyVal class with Any fields") {
@@ -1090,6 +1085,18 @@ class DerivedEncoderSuite extends AnyFunSuite {
   encodeDecodeTest(Seq(Some(Direction.South), None), "Scala 3 enum in a collection")
   encodeDecodeTest((1, Off: Switch), "sealed family of case objects")
   encodeDecodeTest((1, JavaStyle.B), "Scala 3 enum that extends java.lang.Enum")
+
+  encodeDecodeTest[Int *: String *: EmptyTuple]((1, "a"), "tuple written with *:")
+
+  test("tuples that Spark has no class for") {
+    rejected(typeCheckErrors("quoted[Tuple23]"), "up to 22 elements", "")
+    rejected(typeCheckErrors("mirror[Tuple23]"), "up to 22 elements", "")
+    rejected(typeCheckErrors("quoted[(Int, Tuple23)]"), "up to 22 elements", "")
+    rejected(typeCheckErrors("mirror[(Int, Tuple23)]"), "up to 22 elements", "")
+    assert(typeCheckErrors("quoted[NamedPair]").nonEmpty)
+    assert(typeCheckErrors("mirror[NamedPair]").nonEmpty)
+    assert(typeCheckErrors("mirror[Seq[NamedPair]]").nonEmpty)
+  }
 
   test("an enum with data has no Spark encoding") {
     notFound("Figure")(quoted[Figure])
@@ -1127,6 +1134,11 @@ enum Figure {
   case Square(s: Double)
 }
 case class Loop(v: Int, next: Seq[Loop])
+// format: off
+type Tuple23 = (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+  Int, Int, Int, Int, Int, Int)
+// format: on
+type NamedPair = (name: String, age: Int)
 case class KeywordField(`class`: Int)
 case class DigitField(`1st`: Int)
 // format: off

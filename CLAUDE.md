@@ -72,10 +72,10 @@ in form-neutral terms, and name a form only when the point is specific to it.
    `AgnosticEncoder` **directly**, depends only on Spark's encoder model + the Scala/JDK stdlib, and
    is what a Spark maintainer takes with the package line rewritten (for Spark master, with
    `tools/spark-master/derivation.patch`, which adds the types 4.3.0 lacks):
-   - **`QuotedAgnosticDerivation.deriveAgnosticEncoder[T]`** (~465 lines): a `scala.quoted` walk over
+   - **`QuotedAgnosticDerivation.deriveAgnosticEncoder[T]`** (~485 lines): a `scala.quoted` walk over
      `TypeRepr` transliterating `encoderFor` case for case. Also covers non-case-class UDTs,
      `scala.Enumeration`, value classes, and Spark's own compile-time rejections.
-   - **`AgnosticDerivation.deriveAgnosticEncoder[T]`** (~425 lines): `Mirror`/`inline` implicit
+   - **`AgnosticDerivation.deriveAgnosticEncoder[T]`** (~435 lines): `Mirror`/`inline` implicit
      resolution; needs `import AgnosticDerivation.given`.
 
    They are `==` wherever both derive. `docs/scala3-encoder/DERIVATION_COMPARISON.md` (REPORT §11c)
@@ -227,7 +227,8 @@ Open directions: rescoped dev@spark pitch leading with the derivation; file the 
 `DEFAULT_COMPANION` diagnostics issue; tech-report polish + related work; later —
 cross-arch EC2 sweep (parked on AWS creds), second backend. There is one stale JIRA ticket (only the
 user has updated it). `tools/spark-master/` holds what Spark master needs beyond the
-drop-in files (2026-12-31): `derivation.patch` (UUID, FILE, rejecting `OffsetDateTime`/`ZonedDateTime`),
+drop-in files (2026-12-31): `derivation.patch` (UUID, FILE, rejecting `OffsetDateTime`/`ZonedDateTime`, looking up a class
+with no encoder in `UDTRegistration` at run time as Spark does; decided 2027-01-01),
 `find-constructor.patch` (SPARK-57596) and `into-spark.sh`, which runs `DerivedEncoderSuite` in Spark's
 own sbt build. `MasterPatchSpec` fails when an edit to a drop-in breaks `derivation.patch`.
 `sparkCatalyst` compiles again on 4.3.0 (the `cteRelations` arity and `Ceil`/`Floor` patterns were fixed with the bump).
